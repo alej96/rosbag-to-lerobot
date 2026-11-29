@@ -110,6 +110,15 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
       now checks every image feature's resolution before opening any container and
       raises a clear `ValueError` naming the feature and its resolution.
 
+- [x] **Reject a non-string/empty feature `topic` with a clear error.** `config.parse_config`
+      only checked that a feature's `topic:` key was present, not that its value was a
+      usable topic name. A YAML typo (`topic:` left blank, a bare number, or a stray
+      list) passed straight through into `FeatureSpec.topic`, and `extract_streams`/
+      `extract_image_streams` then crashed with a raw, unhandled `TypeError` from
+      `sorted(set(by_topic) - available)` (comparing a `str` topic to `None`/an `int`)
+      instead of the usual `bag2lerobot: ...` message, the same crash-to-clear-error gap
+      fixed for every other config field over the past several sessions.
+
 ## Needs the owner
 
 - Publish to PyPI. Announce on the LeRobot Discord or ROS Discourse once video ships.
@@ -431,3 +440,23 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-11-29: Fixed `config.parse_config`: a feature's `topic` had no type validation,
+  unlike every other string-typed config field fixed in previous sessions -- only its
+  *presence* was checked (`"topic" not in spec`). `topic:` left blank (a YAML null), a
+  bare number, an empty string, or a stray list all passed straight through into
+  `FeatureSpec.topic`. `extract_streams`/`extract_image_streams` build `by_topic` keyed
+  by this value and compare it against the bag's real topics with
+  `sorted(set(by_topic) - available)`; mixing a non-string topic key with any other
+  missing string topic in that same conversion crashes `sorted()` with a raw, unhandled
+  `TypeError` ('<' not supported between instances of 'str' and 'NoneType') instead of
+  the clear `bag2lerobot: ...` error every other bad-config path already gives.
+  `tests/test_config.py::test_feature_topic_must_be_a_non_empty_string` reproduces it
+  (fails on the old code with `DID NOT RAISE ConfigError` for `None`/`42`/`""`/a list,
+  passes now). Picked over "Stream extraction of a single huge bag" again (now deferred
+  sixteen sessions running, for the same reason as before: it needs `sync.py` to
+  resample incrementally while a window's bounds are still being discovered, which risks
+  the "never drop a frame"/"timestamp == frame_index / fps" invariants on a branch that
+  auto-merges with no review) because this was a concrete crash-to-clear-error gap in
+  the exact same family as the last several sessions' fixes, found by checking the one
+  required-but-previously-type-unchecked string field (`topic`) that those sessions had
+  not yet covered.
