@@ -25,6 +25,19 @@ def test_task_as_a_list_raises_a_clear_error_instead_of_corrupting_silently():
         parse_config({**BASE, "task": ["pick", "the", "cube"]})
 
 
+@pytest.mark.parametrize("bad_topic", [None, 42, "", ["/t"]])
+def test_feature_topic_must_be_a_non_empty_string(bad_topic):
+    """'topic:' with no value (a YAML null), a number, an empty string, or a list used
+    to pass through unvalidated into FeatureSpec.topic. extract_streams then builds
+    `by_topic` keyed by these bad values and compares it against the bag's real (string)
+    topics with `sorted(set(by_topic) - available)`: mixing a None/int/list key with any
+    other missing string topic in that set makes `sorted()` crash with a raw, unhandled
+    TypeError ('<' not supported between instances of ...) instead of the clear
+    'bag2lerobot: ...' error every other bad-config path in this file already gives."""
+    with pytest.raises(ConfigError, match="'topic' must be a non-empty string"):
+        parse_config({"fps": 30, "features": {"a": {"topic": bad_topic}}})
+
+
 def test_robot_type_as_a_mapping_raises_a_clear_error():
     """'robot_type:' given as a mapping (e.g. nested fields by mistake) used to pass
     through unvalidated straight into info.json and the Hub dataset card, instead of
