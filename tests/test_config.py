@@ -89,6 +89,18 @@ def test_names_from_as_a_list_raises_a_clear_error():
         parse_config({"fps": 30, "features": {"a": {"topic": "/t", "names_from": ["name"]}}})
 
 
+def test_topic_as_a_number_raises_a_clear_error():
+    """'topic: 123' (a bare YAML number, e.g. a missing leading '/' typed as a path
+    typo) used to pass through unvalidated -- the only feature field with no string
+    check, unlike 'field'/'fields'/'names'/'names_from'. It reached
+    extract.extract_streams's 'topic(s) not in bag' error message, where
+    ', '.join(missing) crashed with a raw, unhandled TypeError ('sequence item 0:
+    expected str instance, int found') instead of a clear ConfigError, since an int
+    topic can never match a real bag connection's string topic name."""
+    with pytest.raises(ConfigError, match="'topic' must be a string"):
+        parse_config({"fps": 30, "features": {"a": {"topic": 123}}})
+
+
 def test_names_as_a_proper_list_is_unaffected():
     cfg = parse_config(
         {"fps": 30, "features": {"a": {"topic": "/t", "field": "data", "names": ["x", "y", "z"]}}}
