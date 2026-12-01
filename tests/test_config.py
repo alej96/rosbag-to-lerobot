@@ -81,6 +81,18 @@ def test_field_as_a_list_raises_a_clear_error():
         parse_config({"fps": 30, "features": {"a": {"topic": "/t", "field": ["position"]}}})
 
 
+def test_topic_as_a_number_raises_a_clear_error():
+    """A bare numeric-looking topic name (e.g. 'topic: 123' instead of 'topic: "123"')
+    used to pass through unvalidated -- the only string-typed per-feature field with no
+    type check, unlike 'field'/'names_from' right next to it. FeatureSpec.topic ended up
+    an int, which extract_streams/extract_image_streams then mixed into a set of string
+    topics from the bag; the missing-topic error path's `', '.join(missing)` crashed with
+    a raw TypeError ('sequence item 0: expected str instance, int found') instead of the
+    clear ConfigError every other malformed feature field already gets."""
+    with pytest.raises(ConfigError, match="'topic' must be a string"):
+        parse_config({"fps": 30, "features": {"a": {"topic": 123}}})
+
+
 def test_names_from_as_a_list_raises_a_clear_error():
     """'names_from: [name]' (a list) instead of 'names_from: name' (a string) used to
     reach extract._get's `path.split(".")` with a list instead of a string and crash with
