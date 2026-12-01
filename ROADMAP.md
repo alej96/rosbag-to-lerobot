@@ -431,3 +431,22 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-01: Fixed `config.parse_config`: a feature's `topic` had no type validation,
+  unlike every other string-typed config field (`field`, `names_from`, `split_on`,
+  `split_csv`, `msg_dir`). A bare numeric-looking topic (`topic: 123` instead of
+  `topic: "123"`, an easy YAML typo since unquoted digits parse as a number) passed
+  straight through into `FeatureSpec.topic` as an `int`. `extract_streams`/
+  `extract_image_streams` then mixed that `int` into a `set` of string topics read from
+  the bag to report any topic missing from it; the error path's `', '.join(missing)`
+  crashed with a raw `TypeError` ("sequence item 0: expected str instance, int found")
+  instead of one of the clear `ConfigError`/"bag2lerobot: ..." messages every other
+  malformed feature field already gets. `tests/test_config.py::
+  test_topic_as_a_number_raises_a_clear_error` reproduces it (fails on the old code with
+  the unhandled `TypeError`, passes now with a clear `ConfigError`). Picked over "Stream
+  extraction of a single huge bag" again (now deferred sixteen sessions running, for the
+  same reason as before: it needs `sync.py` to resample incrementally while a window's
+  bounds are still being discovered, which risks the "never drop a frame"/"timestamp ==
+  frame_index / fps" invariants on a branch that auto-merges with no review) because this
+  was a concrete crash-to-clear-error gap in the same family as several previous
+  sessions' config field-type-validation fixes, found by checking every per-feature
+  string field for the same type coverage `field`/`names_from` already have.
