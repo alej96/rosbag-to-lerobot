@@ -6,6 +6,7 @@ import itertools
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -421,7 +422,14 @@ def _open_video_streams(
         )
         path.parent.mkdir(parents=True, exist_ok=True)
         container = av.open(str(path), mode="w")
-        stream = container.add_stream(VIDEO_CODEC, rate=round(fps))
+        # a plain round(fps) makes the container's own frame spacing 1/round(fps), which
+        # drifts from the dataset's actual per-frame timeline (frame i's timestamp is
+        # exactly i/fps) whenever fps isn't an integer (e.g. 29.97, or any fps picked
+        # from a real camera's rate); LeRobotDataset decodes by matching a frame's pts to
+        # that timeline within a tight tolerance (1e-4s), so the drift breaks loading
+        # almost immediately. A rational rate keeps every frame's pts exactly i/fps.
+        rate = Fraction(fps).limit_denominator(1_000_000)
+        stream = container.add_stream(VIDEO_CODEC, rate=rate)
         h, w, _ = image_shapes[key]
         stream.height = h
         stream.width = w

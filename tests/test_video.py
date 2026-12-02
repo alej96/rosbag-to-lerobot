@@ -60,6 +60,31 @@ def test_image_feature_is_encoded_to_mp4(make_bag, tmp_path):
     assert int(first[0, 0, 0]) < int(last[0, 0, 0])
 
 
+def test_fractional_fps_video_frame_timestamps_match_the_frame_grid(make_bag, tmp_path):
+    """A camera config with a non-integer fps (e.g. 29.97, or any fps picked from a
+    real camera's rate) used to encode frame N at pts N/round(fps) instead of N/fps,
+    since _open_video_streams opened the container with rate=round(fps). The dataset's
+    own timeline (meta/episodes' from_timestamp/to_timestamp, and every frame LeRobot
+    queries by timestamp) is N/fps exactly, so the two drift apart by
+    N*(1/fps - 1/round(fps)) -- already ~13ms by the second frame for fps=7.5, far
+    past the real LeRobotDataset's decode tolerance (1e-4s), making every video
+    feature written with a non-integer fps fail to load."""
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(IMAGE_CONFIG.replace("fps: 10", "fps: 7.5"))
+    bag = make_bag(spec=BagSpec(seconds=2.0, camera_hz=15))
+    out = tmp_path / "ds"
+    reports = convert([bag], load_config(cfg_path), out)
+    fps = 7.5
+
+    video_path = out / "videos" / "observation.images.cam" / "chunk-000" / "file-000.mp4"
+    container = av.open(str(video_path))
+    decoded = list(container.decode(video=0))
+    assert len(decoded) == reports[0].sync.frames
+    for i, frame in enumerate(decoded):
+        pts_s = float(frame.pts * frame.time_base)
+        assert pts_s == pytest.approx(i / fps, abs=1e-4)
+
+
 def test_image_frames_span_episode_boundaries_in_one_video(make_bag, tmp_path):
     cfg_path = tmp_path / "cfg.yaml"
     cfg_path.write_text(IMAGE_CONFIG)

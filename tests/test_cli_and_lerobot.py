@@ -128,6 +128,40 @@ def test_image_feature_loads_in_lerobot(make_bag, tmp_path):
     assert tuple(last["observation.images.cam"].shape) == (3, 6, 8)
 
 
+FRACTIONAL_FPS_IMAGE_CONFIG = """
+fps: 7.5
+task: pick the cube
+features:
+  observation.state:
+    topic: /follower/joint_states
+    field: position
+    names_from: name
+  observation.images.cam:
+    topic: /cam/image_raw
+    type: image
+"""
+
+
+@pytest.mark.lerobot
+def test_fractional_fps_image_feature_loads_in_lerobot(make_bag, tmp_path):
+    """A non-integer fps (e.g. 29.97, or any fps picked from a real camera's rate) used
+    to encode video frames at 1/round(fps) spacing instead of 1/fps, drifting far past
+    LeRobotDataset's decode tolerance and raising FrameTimestampError well before the
+    end of even a short episode."""
+    lerobot_dataset = pytest.importorskip("lerobot.datasets.lerobot_dataset")
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(FRACTIONAL_FPS_IMAGE_CONFIG)
+    bag = make_bag(spec=BagSpec(seconds=2.0, camera_hz=15))
+    out = tmp_path / "ds"
+    assert main(["convert", str(bag), "-c", str(cfg_path), "-o", str(out)]) == 0
+
+    ds = lerobot_dataset.LeRobotDataset(
+        "local/bag2lerobot-fractional-fps-test", root=out, video_backend="pyav"
+    )
+    for i in range(len(ds)):
+        assert tuple(ds[i]["observation.images.cam"].shape) == (3, 6, 8)
+
+
 SCALAR_CONFIG = """
 fps: 30
 task: pick the cube
