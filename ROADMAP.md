@@ -431,3 +431,24 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-02: Fixed `writer._open_video_streams`: it opened every video container with
+  `rate=round(fps)`, so a non-integer `fps` (e.g. `29.97`, or any `fps` picked to match
+  a real camera's native rate -- a realistic config, not an edge case) encoded frame N
+  at pts `N/round(fps)` instead of `N/fps`. That drifts from the dataset's own timeline
+  (every other timestamp in this project, from `meta/episodes`' `from_timestamp`/
+  `to_timestamp` to the frame grid itself, is exactly `frame_index / fps`), and the real
+  `LeRobotDataset` loader matches a queried frame to the closest video pts within a
+  *1e-4s* tolerance -- for `fps: 7.5` the second frame is already ~8ms off, so loading
+  raised `FrameTimestampError` almost immediately, not just for a long episode. Fixed by
+  opening the container with a rational `rate` (`Fraction(fps).limit_denominator(...)`)
+  instead of a rounded integer, which keeps every frame's pts an exact multiple of
+  `1/fps`. `tests/test_video.py::test_fractional_fps_video_frame_timestamps_match_the_frame_grid`
+  reproduces the drift directly against the raw encoded pts, and
+  `tests/test_cli_and_lerobot.py::test_fractional_fps_image_feature_loads_in_lerobot`
+  reproduces the resulting `FrameTimestampError` through the real `LeRobotDataset`
+  (both fail on the old code, pass now). Picked over "Stream extraction of a single
+  huge bag" again (now deferred sixteen sessions running, for the same reason as
+  before) because this was a concrete "fails to load in the real LeRobotDataset" bug --
+  the project's core contract -- for a realistic config (video + a camera's native,
+  non-integer fps) that the existing video tests never exercised (all used integer
+  fps).

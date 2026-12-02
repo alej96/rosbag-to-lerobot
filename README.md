@@ -25,7 +25,10 @@ one small YAML file.
   rejected with a clear error before encoding starts, rather than crashing inside ffmpeg.
   A truncated or corrupt frame (a dropped recording chunk, a driver bug) also raises a
   clear error naming the problem, instead of a raw `PIL.UnidentifiedImageError` or numpy
-  reshape crash.
+  reshape crash. A non-integer `fps` (e.g. matching a real camera's native rate like
+  `29.97`) still encodes each frame at exactly `frame_index / fps`, not the drifting
+  `frame_index / round(fps)` spacing an earlier version used, which the real LeRobot
+  loader rejects once the drift exceeds its decode tolerance.
 - Splits one bag with many demos into multiple episodes: on a topic (`split_on`),
   automatically wherever every stream goes idle (`split_idle_gap_s`), or from a CSV of
   time ranges labeled by an external tool (`split_csv`, optionally with a per-episode
