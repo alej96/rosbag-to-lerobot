@@ -431,3 +431,24 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-03: Fixed `hub.dataset_card`: the 'stale frames' column summed every stream's
+  own `stale_frames` count instead of using `SyncResult.stale_frames` (the max across
+  streams), so an episode where every stream goes idle together -- a brief recording
+  pause, not a crash -- had its stale-frame count inflated by roughly however many
+  streams share that gap (a 3-stream config reported ~3x the real count; the metric
+  pushed to the Hub README that documents a dataset's quality). `SyncResult.stale_frames`
+  already existed for exactly this episode-level number but was unused dead code outside
+  tests before this fix. `tests/test_hub.py::
+  test_dataset_card_stale_frames_is_not_summed_across_streams` reproduces it (fails on
+  the old code reporting 23 instead of the correct 8 for a synthetic idle gap shared by
+  three streams, passes now). Picked over "Stream extraction of a single huge bag" again
+  (now deferred sixteen sessions running, for the same reason as before: it needs
+  `sync.py` to resample incrementally while a window's bounds are still being discovered,
+  which risks the "never drop a frame"/"timestamp == frame_index / fps" invariants on a
+  branch that auto-merges with no review) because this was a concrete, user-facing
+  data-quality metric bug found while reading `hub.py` against `sync.py`'s own stale-frame
+  conventions. LeRobot-compatibility install (`pip install torch ... && pip install
+  "lerobot[dataset]"`) failed in this session's sandbox (network policy blocks
+  `download.pytorch.org`); `pytest -m lerobot` ran and self-skipped cleanly (this change
+  doesn't touch dataset contents, only the Hub README text), and CI still runs the real
+  check.
