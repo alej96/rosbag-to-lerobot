@@ -11,6 +11,7 @@ from bag2lerobot.cli import main
 from bag2lerobot.config import load_config
 from bag2lerobot.convert import convert
 from bag2lerobot.hub import HubError, dataset_card, push_to_hub
+from tests.conftest import BagSpec
 
 
 def test_push_to_hub_without_extra_raises_clear_error(tmp_path, monkeypatch):
@@ -56,6 +57,30 @@ def test_dataset_card_summarizes_bags_config_and_sync(make_bag, config_file, tmp
     assert "observation.images" not in card  # no image feature in this config
     assert "timestamp" not in card  # index/bookkeeping column, not a user feature
     assert str(info["total_episodes"]) in card
+
+
+def test_dataset_card_stale_frames_is_not_summed_across_streams(make_bag, config_file, tmp_path):
+    """A brief recording pause (every topic idle together) makes every configured stream
+    stale over the same frames. ``dataset_card`` used to sum each stream's own
+    stale-frame count into the card's 'stale frames' column, so one shared gap across
+    three streams (follower, leader, ee_pose) was reported as roughly 3x the episode's
+    actual number of stale frames, instead of the shared count ``SyncResult.stale_frames``
+    already computes for exactly this."""
+    bag = make_bag(spec=BagSpec(idle_gap=(1.0, 1.5)))
+    cfg = load_config(config_file)
+    out = tmp_path / "ds"
+    reports = convert([bag], cfg, out)
+    info = json.loads((out / "meta" / "info.json").read_text())
+    report = reports[0]
+    assert len({s.stale_frames for s in report.sync.streams}) > 1  # streams differ, so a
+    # naive sum wouldn't accidentally match the correct shared count
+
+    card = dataset_card("me/my-dataset", cfg, info, reports)
+
+    row = next(line for line in card.splitlines() if line.startswith(f"| {bag.name}"))
+    reported_stale = int(row.split("|")[4].strip())
+    assert reported_stale == report.sync.stale_frames
+    assert reported_stale != sum(s.stale_frames for s in report.sync.streams)
 
 
 def test_cli_push_to_hub_writes_card_and_uploads(
