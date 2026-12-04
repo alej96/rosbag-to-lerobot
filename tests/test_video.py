@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass
+from fractions import Fraction
 
 import av
 import numpy as np
@@ -58,6 +59,29 @@ def test_image_feature_is_encoded_to_mp4(make_bag, tmp_path):
     first = decoded[0].to_ndarray(format="rgb24")
     last = decoded[-1].to_ndarray(format="rgb24")
     assert int(first[0, 0, 0]) < int(last[0, 0, 0])
+
+
+def test_video_rate_matches_a_non_integer_fps_exactly(make_bag, tmp_path):
+    """The muxed video's own frame rate used to be `round(fps)`, not `fps`: harmless for
+    an integer fps like every other test uses, but for a non-integer one (e.g. a 29.97Hz
+    camera) the video's actual frame duration (1/round(fps) = 1/30s) then drifts away
+    from `timestamp = frame_index / fps` (1/29.97s), the exact grid the data parquet and
+    `videos/.../from_timestamp`/`to_timestamp` are built on -- growing by about 1 frame
+    every 1000 frames, exactly the 'timestamps must equal frame_index / fps exactly'
+    invariant this project treats as its LeRobot-compatibility contract."""
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(IMAGE_CONFIG.replace("fps: 10", "fps: 29.97"))
+    bag = make_bag(spec=BagSpec(seconds=1.0, camera_hz=30))
+    out = tmp_path / "ds"
+    reports = convert([bag], load_config(cfg_path), out)
+    n = reports[0].sync.frames
+
+    video_path = out / "videos" / "observation.images.cam" / "chunk-000" / "file-000.mp4"
+    container = av.open(str(video_path))
+    stream = container.streams.video[0]
+    assert stream.average_rate == Fraction(2997, 100)
+    duration_s = float(stream.duration * stream.time_base)
+    assert duration_s == pytest.approx(n / 29.97, abs=1e-6)
 
 
 def test_image_frames_span_episode_boundaries_in_one_video(make_bag, tmp_path):

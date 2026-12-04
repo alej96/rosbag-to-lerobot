@@ -6,6 +6,7 @@ import itertools
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -421,7 +422,12 @@ def _open_video_streams(
         )
         path.parent.mkdir(parents=True, exist_ok=True)
         container = av.open(str(path), mode="w")
-        stream = container.add_stream(VIDEO_CODEC, rate=round(fps))
+        # rate must reproduce fps exactly, not just to the nearest integer: the muxed
+        # video's own frame duration is derived from this rate, and it has to match
+        # timestamp = frame_index / fps (the same grid the data parquet uses) or a
+        # non-integer fps (e.g. a 29.97Hz camera) drifts the video out of sync with the
+        # data row it's meant to line up with, worse the longer the episode runs.
+        stream = container.add_stream(VIDEO_CODEC, rate=Fraction(fps).limit_denominator(1_000_000))
         h, w, _ = image_shapes[key]
         stream.height = h
         stream.width = w
