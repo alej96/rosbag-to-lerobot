@@ -431,3 +431,26 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-04: Fixed `writer._open_video_streams`: the muxed video's own encoder rate was
+  `round(fps)`, not `fps`. Harmless for every existing test and example config (all
+  integer fps), but for a non-integer `fps` -- the exact rate a real camera reports, not
+  a human-picked round number (e.g. a 29.97Hz USB camera, or any `fps:` copied straight
+  from `bag2lerobot inspect`'s measured rate) -- the video's actual frame duration
+  (1/round(fps) = 1/30s) then silently drifts away from `timestamp = frame_index / fps`
+  (1/29.97s), the exact grid the data parquet and `videos/.../from_timestamp`/
+  `to_timestamp` are built on: about 1 frame of drift every ~1000 frames, growing for the
+  rest of the episode. That's exactly the "timestamps must equal frame_index / fps
+  exactly" invariant this project treats as its LeRobot-compatibility contract, just
+  applied to the video stream instead of the data rows -- the two are supposed to be the
+  same grid. Fixed by passing an exact `fractions.Fraction` reconstruction of `fps` to
+  PyAV's `add_stream` instead of rounding it (PyAV accepts a `Fraction` rate directly, so
+  no precision is lost encoding a value like 29.97 or 15.5).
+  `tests/test_video.py::test_video_rate_matches_a_non_integer_fps_exactly` reproduces it:
+  fails on the old code (the muxed stream's `average_rate` reads `30`, and its real
+  decoded duration is `n/30` instead of `n/29.97`) and passes now. Picked over "Stream
+  extraction of a single huge bag" again (now deferred sixteen sessions running, for the
+  same reason as before: it needs `sync.py` to resample incrementally while a window's
+  bounds are still being discovered, which risks the same two invariants on a branch that
+  auto-merges with no review) because this was a concrete violation of this project's
+  core LeRobot-compatibility contract in the video path, found while reading
+  `writer._open_video_streams` for how it derives the encoder's rate from `fps`.
