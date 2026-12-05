@@ -110,6 +110,14 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
       now checks every image feature's resolution before opening any container and
       raises a clear `ValueError` naming the feature and its resolution.
 
+- [x] **Reject an unknown config key with a clear error.** Every field-level typo
+      (`names:` as a scalar, `fps:` as a list, etc.) already raises a clear
+      `ConfigError`, but a typo'd *key name* at the top level, under `sync:`, or inside
+      a feature spec (e.g. `sync_method:` instead of a feature's `sync:`, or `methd:`
+      instead of `sync.method:`) was silently ignored -- the intended override never
+      applied, with no error at all, and the default was used instead. `parse_config`
+      now rejects any key outside each level's known set.
+
 ## Needs the owner
 
 - Publish to PyPI. Announce on the LeRobot Discord or ROS Discourse once video ships.
@@ -431,3 +439,24 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-05: Fixed `config.parse_config`: every field *value* already had type
+  validation (`names: xyz`, `fps: [30]`, etc. all raise a clear `ConfigError`), but a
+  typo'd *key name* never did. `sync_method: linear` (meant as a feature's `sync:`
+  override) or `methd: linear` (meant as `sync.method:`) used to pass straight through
+  `dict.get(...)` and be silently ignored -- the intended override never applied, the
+  default (`hold`) was used instead, and there was no error or warning anywhere,
+  exactly the silent-no-op failure mode several recent sessions already fixed for field
+  *values*. Added `_check_unknown_keys`, called for the top-level config, each feature
+  spec, and the `sync:` block, each listing the allowed keys in the error.
+  `tests/test_config.py::test_unknown_top_level_key_raises_a_clear_error` and two
+  sibling tests reproduce all three levels (each fails on the old code with the typo
+  silently accepted and the override never taking effect, passes now with a clear
+  `ConfigError` naming the bad key). Picked over "Stream extraction of a single huge
+  bag" again (now deferred sixteen sessions running, for the same reason as before: it
+  needs `sync.py` to resample incrementally while a window's bounds are still being
+  discovered, which risks the "never drop a frame"/"timestamp == frame_index / fps"
+  invariants on a branch that auto-merges with no review) because this closes the last
+  open gap in the config-key-typo family this project has been fixing piece by piece
+  (every value already validated; only key names were still unchecked), found by
+  listing every key each part of `parse_config` actually reads and confirming nothing
+  outside that set was rejected.

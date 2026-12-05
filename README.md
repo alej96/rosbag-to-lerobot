@@ -44,6 +44,9 @@ one small YAML file.
   dataset card (source bags, sync quality, features); needs the `hub` extra
 - `msg_dir` registers custom message types from `.msg` files for bags that use types
   `rosbags` doesn't ship and that aren't embedded in the bag itself
+- A misspelled config key (e.g. `sync_method:` instead of a feature's `sync:`, or
+  `methd:` instead of `sync.method:`) is rejected with a clear error instead of being
+  silently ignored, so a typo'd override can't silently fall back to its default
 - Output is checked in CI by loading it with the real `lerobot` `LeRobotDataset`
 
 ## Install
