@@ -135,3 +135,29 @@ def test_non_mapping_sync_raises_a_clear_error():
     ConfigError."""
     with pytest.raises(ConfigError, match="'sync' must be a mapping"):
         parse_config({**BASE, "sync": ["hold"]})
+
+
+def test_unknown_top_level_key_raises_a_clear_error():
+    """A typo'd top-level key (e.g. 'trim_to_overlap' meant to go under 'sync:', or
+    'split_idle_gaps' instead of 'split_idle_gap_s') used to be silently ignored --
+    the intended setting never applied, with no error at all, instead of the clear
+    'unknown key' every malformed *value* in this file already gets."""
+    with pytest.raises(ConfigError, match="config: unknown key\\(s\\) trim_to_overlap"):
+        parse_config({**BASE, "trim_to_overlap": False})
+
+
+def test_unknown_sync_key_raises_a_clear_error():
+    """'sync: {methd: linear}' (a typo of 'method') used to pass through unnoticed:
+    ``sync.get("method", "hold")`` just fell back to the default with no indication
+    the override was misspelled and never applied."""
+    with pytest.raises(ConfigError, match="'sync': unknown key\\(s\\) methd"):
+        parse_config({**BASE, "sync": {"methd": "linear"}})
+
+
+def test_unknown_feature_key_raises_a_clear_error():
+    """A typo'd per-feature key (e.g. 'sync_method' instead of 'sync', or
+    'max_stale_s' instead of 'max_staleness_s') used to be silently ignored, so the
+    intended per-feature override never took effect -- same silent-no-op class of
+    bug as the unknown top-level/sync keys above."""
+    with pytest.raises(ConfigError, match="feature 'a': unknown key\\(s\\) max_stale_s"):
+        parse_config({"fps": 30, "features": {"a": {"topic": "/t", "max_stale_s": 0.1}}})
