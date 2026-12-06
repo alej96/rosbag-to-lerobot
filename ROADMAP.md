@@ -109,9 +109,57 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
       explaining that H.264's yuv420p needs both dimensions even. `_open_video_streams`
       now checks every image feature's resolution before opening any container and
       raises a clear `ValueError` naming the feature and its resolution.
+- [x] **Fix video frame timing for a non-integer `fps`.** `_open_video_streams` opened
+      every video container with `rate=round(fps)`, so a fractional `fps` (e.g. one
+      copied straight from `inspect`'s reported camera rate, like `29.97`) got a video
+      stream whose own internal frame timing didn't match the exact `fps` used for the
+      data table's `timestamp` column and `info.json`'s declared `video.fps`. The video
+      and the per-frame row it's supposed to line up with drifted apart over an episode.
+      Now uses `Fraction(fps).limit_denominator(1_000_000)` as the stream's rate, which
+      reconstructs the exact rate for any fps with a short decimal expansion.
 
 ## Needs the owner
 
+- **`ci.yml`'s `lerobot-compat` job has been failing on every single branch since
+  2026-11-06 (30 days straight as of this session) -- no autonomous session's work has
+  reached `main` in a month.** Root cause confirmed directly from the GitHub Actions
+  logs (`gh api .../actions/runs/<id>/jobs` on run 47466143490 and every run back to
+  2026-11-06): `pip install torch --index-url https://download.pytorch.org/whl/cpu`
+  installs an unpinned, latest CPU `torch` wheel, then `pip install "lerobot[dataset]"`
+  pulls in whatever `torchvision` it depends on, and that `torchvision` build's compiled
+  ops don't match the already-installed `torch` build -- `pytest -m lerobot` fails
+  before any test body even runs, at import time, with
+  `RuntimeError: operator torchvision::nms does not exist`, inside
+  `torchvision/_meta_registrations.py`. This is a classic torch/torchvision ABI mismatch
+  from installing them in two unpinned, uncoordinated steps; it is not caused by
+  anything in this repo's source. Every `claude/*` branch since 2026-11-06 (29 of them,
+  several listed individually below) has real, passing-everywhere-else, tested fixes
+  sitting unmerged because of this, and because `.github/workflows/` changes are
+  deliberately excluded from auto-merge (by design -- a human must review them), no
+  autonomous session can fix this itself. The likely fix: pin a known-compatible
+  `torch`+`torchvision` pair explicitly (e.g. `pip install torch==X torchvision==Y
+  --index-url https://download.pytorch.org/whl/cpu`) instead of letting `lerobot`'s
+  resolver pick a `torchvision` independently of the `torch` already installed, or
+  install `lerobot[dataset]` first and let it pull a matching `torch` itself. Several
+  prior sessions found and documented this same thing (2026-11-16, -18, -25) but those
+  branches never merged either, so the finding itself never reached `main` until now --
+  this entry is being written directly by today's session instead of relying on a branch
+  merge, specifically so it isn't lost again.
+- The following branches each contain a real, tested fix that is otherwise ready to
+  merge once the `lerobot-compat` job above is fixed; several duplicate each other
+  (independently rediscovered by sessions that each started from the same stuck `main`):
+  `claude/2026-11-06-trim-to-overlap-validation`, `claude/2026-11-08-duplicate-joint-names`,
+  `claude/2026-11-09-reject-unloadable-long-video-episode`,
+  `claude/2026-11-10-dataset-card-stale-frames` (and its duplicates -11, -19, -24, -25,
+  12-03), `claude/2026-11-12-append-push-hub-card` (and duplicates -17, -22),
+  `claude/2026-11-13-hub-append-incremental-push`,
+  `claude/2026-11-14-source-bags-log-for-append-push`,
+  `claude/2026-11-18-reject-bad-feature-topic` (and duplicates -07, -15, -23, -26, -29,
+  -30, 12-01), `claude/2026-11-20-split-on-bool-rising-edge`,
+  `claude/2026-11-27-narrow-append-hub-upload`,
+  `claude/2026-12-05-reject-unknown-config-keys`. A human reviewing this should fix CI
+  first, then pick one copy of each duplicate group to merge (rebasing onto current
+  `main` as needed) and delete the rest, rather than merging all 29.
 - Publish to PyPI. Announce on the LeRobot Discord or ROS Discourse once video ships.
 
 ## Log
@@ -431,3 +479,24 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-06: The real finding this session is under "Needs the owner": auditing why
+  `git log origin/main` was still sitting at 2026-11-05 despite 29 `claude/*` branches
+  pushed since then revealed `ci.yml`'s `lerobot-compat` job has failed on every single
+  one of them, every day, for 30 days straight -- a torch/torchvision ABI mismatch from
+  the job's unpinned `pip install torch ... && pip install "lerobot[dataset]"` sequence,
+  confirmed from the actual Actions logs, unrelated to any of this repo's source
+  changes. A fix needs `ci.yml` itself, which auto-merge refuses to land without a
+  human, so it's recorded here directly instead of on yet another branch that can't
+  merge. Still shipped a real, tested fix today rather than nothing: `writer.py`'s
+  `_open_video_streams` opened every video container with `rate=round(fps)`, so a
+  fractional configured `fps` (e.g. `29.97`, plausibly copied straight from `inspect`'s
+  reported camera rate) got a video stream whose own frame timing didn't match the data
+  table's exact `timestamp` column, drifting a video frame away from the row it's
+  supposed to line up with over an episode. Fixed with
+  `Fraction(fps).limit_denominator(1_000_000)` as the stream's rate.
+  `tests/test_video.py::test_fractional_fps_video_frame_timing_matches_the_data_table`
+  reproduces it (fails on the old code with frame times off by ~0.03s at a 1e-4s
+  tolerance, passes now). This exact fix had independently been written and stranded on
+  three unmerged branches already (2026-11-21, 12-02, 12-04); reimplemented and
+  reverified from scratch rather than assumed correct, so it's ready the moment CI is
+  fixed, and those three branches can be deleted instead of reviewed.
