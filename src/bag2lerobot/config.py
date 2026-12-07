@@ -60,6 +60,17 @@ def _as_float(value, what: str) -> float:
         raise ConfigError(f"{what} must be a number, got {value!r}") from None
 
 
+def _as_bool(value, what: str) -> bool:
+    """Validate a config value expected to be a boolean, raising a clear ConfigError
+    instead of silently coercing it with Python truthiness. ``bool("false")`` and
+    ``bool("no")`` are both ``True`` (any non-empty string is truthy), so a quoted YAML
+    string -- not caught by YAML's own unquoted true/false/no/off parsing -- would
+    silently invert the setting instead of erroring."""
+    if not isinstance(value, bool):
+        raise ConfigError(f"{what} must be true or false, got {value!r}")
+    return value
+
+
 def load_config(path: str | Path) -> Config:
     data = yaml.safe_load(Path(path).read_text()) or {}
     return parse_config(data)
@@ -191,7 +202,7 @@ def parse_config(data: dict) -> Config:
         sync=sync.get("method", "hold"),
         max_staleness_s=_as_float(sync.get("max_staleness_s", 0.25), "sync.max_staleness_s"),
         time_source=data.get("time_source", "header"),
-        trim_to_overlap=bool(sync.get("trim_to_overlap", True)),
+        trim_to_overlap=_as_bool(sync.get("trim_to_overlap", True), "sync.trim_to_overlap"),
         split_on=split_on or None,
         split_idle_gap_s=split_idle_gap_s,
         split_csv=split_csv or None,

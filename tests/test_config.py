@@ -135,3 +135,22 @@ def test_non_mapping_sync_raises_a_clear_error():
     ConfigError."""
     with pytest.raises(ConfigError, match="'sync' must be a mapping"):
         parse_config({**BASE, "sync": ["hold"]})
+
+
+@pytest.mark.parametrize("bad", ["no", "false", "true", 0, 1, ["false"]])
+def test_trim_to_overlap_as_a_non_bool_raises_a_clear_error_instead_of_corrupting_silently(bad):
+    """'sync.trim_to_overlap' used to go straight through ``bool(...)``, which is Python
+    truthiness, not YAML-boolean parsing: ``bool("false")`` and ``bool("no")`` are both
+    True, since any non-empty string is truthy. A quoted 'trim_to_overlap: "no"' (e.g.
+    from a templating tool that always quotes scalars, or copied from JSON) therefore
+    silently set the *opposite* of what was asked -- still trimming to the overlap
+    window instead of keeping the full range -- with no error, unlike every other
+    typed config field. It now rejects anything that isn't an actual boolean."""
+    with pytest.raises(ConfigError, match="sync.trim_to_overlap must be true or false"):
+        parse_config({**BASE, "sync": {"trim_to_overlap": bad}})
+
+
+def test_trim_to_overlap_defaults_true_and_accepts_explicit_bools():
+    assert parse_config(BASE).trim_to_overlap is True
+    assert parse_config({**BASE, "sync": {"trim_to_overlap": False}}).trim_to_overlap is False
+    assert parse_config({**BASE, "sync": {"trim_to_overlap": True}}).trim_to_overlap is True
