@@ -431,3 +431,23 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-07: Fixed `config.parse_config`: `sync.trim_to_overlap` went straight through
+  `bool(...)`, which is Python truthiness, not YAML-boolean parsing. `bool("false")` and
+  `bool("no")` are both `True` (any non-empty string is truthy), so a quoted
+  `trim_to_overlap: "no"` (e.g. from a templating tool that always quotes scalars, or
+  copied from JSON) silently set the *opposite* of what was asked -- still trimming to
+  the stream-overlap window instead of keeping the full range -- with no error, unlike
+  every other typed config field (`sync.method`, `task`, `robot_type`, `names`/`fields`,
+  the four numeric fields) already fixed in previous sessions for exactly this pattern.
+  Added `_as_bool`, used the same way `_as_float` already is, rejecting anything that
+  isn't an actual `bool`.
+  `tests/test_config.py::test_trim_to_overlap_as_a_non_bool_raises_a_clear_error_instead_of_corrupting_silently`
+  reproduces it (fails on the old code with the setting silently inverted, passes now
+  with a clear `ConfigError`). Picked over "Stream extraction of a single huge bag"
+  again (now deferred sixteen sessions running, for the same reason as before: it needs
+  `sync.py` to resample incrementally while a window's bounds are still being
+  discovered, which risks the "never drop a frame"/"timestamp == frame_index / fps"
+  invariants on a branch that auto-merges with no review) because this was the one
+  config field in this "silent coercion" family the prior string/numeric/mapping fixes
+  hadn't covered yet, found while auditing every remaining unguarded `.get()` call in
+  `config.py` for the same type-safety gap.
