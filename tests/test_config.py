@@ -81,6 +81,23 @@ def test_field_as_a_list_raises_a_clear_error():
         parse_config({"fps": 30, "features": {"a": {"topic": "/t", "field": ["position"]}}})
 
 
+def test_blank_topic_raises_a_clear_error():
+    """'topic:' left blank (a stray key with no value, parsed as None by YAML) used to
+    pass through unvalidated -- 'topic' not in spec is False since the key exists -- and
+    reach extract.extract_streams's `', '.join(missing)` with None in the list, crashing
+    with a raw TypeError ('sequence item 0: expected str instance, NoneType found')
+    instead of a clear ConfigError naming the feature."""
+    with pytest.raises(ConfigError, match="'topic' must be a non-empty string"):
+        parse_config({"fps": 30, "features": {"a": {"topic": None}}})
+
+
+def test_non_string_topic_raises_a_clear_error():
+    """A YAML typo like 'topic: 123' (an unquoted value that isn't a string) hit the same
+    gap as a blank topic."""
+    with pytest.raises(ConfigError, match="'topic' must be a non-empty string"):
+        parse_config({"fps": 30, "features": {"a": {"topic": 123}}})
+
+
 def test_names_from_as_a_list_raises_a_clear_error():
     """'names_from: [name]' (a list) instead of 'names_from: name' (a string) used to
     reach extract._get's `path.split(".")` with a list instead of a string and crash with
