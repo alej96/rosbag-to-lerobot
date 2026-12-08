@@ -431,3 +431,24 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-08: Fixed `config.parse_config`: a feature's `topic` had no type validation,
+  unlike every other required/string-typed config field. `topic:` left blank (a stray
+  key with no value, parsed as `None` by YAML) passed the `"topic" not in spec` check
+  (the key exists, just with a `None` value) and flowed straight into
+  `extract.extract_streams`/`extract_image_streams`, where the missing-topic error path
+  does `', '.join(missing)` with `None` in the list -- crashing with a raw
+  `TypeError: sequence item 0: expected str instance, NoneType found` instead of the
+  usual `bag2lerobot: ...` message every other bad-config path gives, since `TypeError`
+  isn't one of the exceptions `cli.main` catches. A non-string `topic` (e.g. an unquoted
+  number) hit the same gap. `parse_config` now checks `topic` is a non-empty string up
+  front, the same way `split_on`/`split_csv`/`msg_dir` already do.
+  `tests/test_config.py::test_blank_topic_raises_a_clear_error` and
+  `::test_non_string_topic_raises_a_clear_error` reproduce both (fail on the old code
+  with an unhandled `TypeError`, pass now with a clear `ConfigError`). Picked over
+  "Stream extraction of a single huge bag" again (now deferred sixteen sessions running,
+  for the same reason as before: it needs `sync.py` to resample incrementally while a
+  window's bounds are still being discovered, which risks the "never drop a frame"/
+  "timestamp == frame_index / fps" invariants on a branch that auto-merges with no
+  review) because this was a concrete crash-to-clear-error gap in the same family as
+  several previous config-validation fixes, and `topic` -- required on every single
+  feature -- was the one field in that family still missing a type check.
