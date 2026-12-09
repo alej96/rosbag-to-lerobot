@@ -26,9 +26,10 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
       becomes an `action.<name>`/`observation.state.<name>` candidate, picked by the
       same leader/follower-style name hints as joints.
 - [x] **Push to the Hub.** `--push-to-hub user/name` uploads with `huggingface_hub` and
-      writes a dataset card (source bags, sync stats, config used). Follow-up: once
-      `--append` lands, re-push should update the card and only upload new/changed files
-      instead of re-uploading the whole dataset.
+      writes a dataset card (source bags, sync stats, config used). The card now covers
+      every bag across every `--append` call (see 2026-12-09 in the Log), not just the
+      current one. Remaining follow-up below: only upload new/changed files on a
+      re-push after `--append`, instead of re-uploading the whole dataset.
 - [x] **Per-feature resampling policies.** Per-feature `sync` override (e.g. hold for
       gripper commands, linear for joint positions) and `max_staleness_s`.
 - [x] **Chunk data files by size.** The writer now splits the data parquet across
@@ -63,6 +64,12 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
       memory even though a conversion of many such bags no longer does (shipped above).
       Needs incremental/windowed resampling in `sync.py`, so even one bag can be read and
       synchronized in pieces instead of loading all of it first.
+- [ ] **`--push-to-hub` re-upload after `--append` should diff, not re-upload
+      everything.** `push_to_hub`'s `upload_folder` call re-uploads the whole dataset
+      directory on every call, so re-pushing after `--append` re-uploads every
+      data/video file from earlier calls too, not just the new ones. Needs either
+      `huggingface_hub`'s commit-based upload (upload only changed/new paths) or
+      tracking which files a given `convert` call actually wrote.
 - [ ] **Chunk video files by size, like the data parquet already is.** `--max-data-file-mb`
       splits the data parquet but a camera's video is still one unboundedly large MP4 per
       `convert` call. Checking the file's actual size mid-stream doesn't work the way it
@@ -431,3 +438,24 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-09: Fixed `--push-to-hub`'s dataset card after `--append`: the card's
+  "Source bags" table was built from only the current `convert` call's in-memory
+  `ConversionReport`s, so re-pushing after `--append` silently dropped every bag
+  converted by an earlier call from the card (and mislabeled the remaining rows'
+  episode numbers, since they were enumerated from 0 within just that call instead of
+  the dataset's real episode indices). `convert` now persists a per-episode summary
+  (bag name, segment, frames, stale frames, max gap) to
+  `out/meta/conversion_log.json`, merging with whatever an earlier call already wrote
+  there; `dataset_card` and the CLI's `--push-to-hub` path now read this accumulated
+  log instead of the current call's reports. `tests/test_hub.py::
+  test_conversion_log_accumulates_across_append_calls` reproduces it (fails on the old
+  code with the first bag missing from the card and the second mislabeled episode 0,
+  passes now with both bags present at their real episode indices). This was the
+  follow-up noted in the original "Push to the Hub" item once `--append` landed.
+  Picked over "Stream extraction of a single huge bag" again (still deferred, for the
+  same reason as the last several sessions: it needs `sync.py` to resample
+  incrementally while a window's bounds are still being discovered, which risks the
+  "never drop a frame"/"timestamp == frame_index / fps" invariants on a branch that
+  auto-merges with no review) because this was a concrete, silently-wrong-output bug
+  in an already-shipped feature with a long-standing known follow-up, found while
+  re-reading `hub.py`/`cli.py`'s `--push-to-hub` path for append interactions.
