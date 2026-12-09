@@ -194,7 +194,9 @@ def _convert(args) -> int:
         return 1
     if args.push_to_hub:
         info = json.loads((Path(args.out) / "meta" / "info.json").read_text())
-        card = dataset_card(args.push_to_hub, cfg, info, reports)
+        log_path = Path(args.out) / "meta" / "conversion_log.json"
+        rows = json.loads(log_path.read_text()) if log_path.exists() else []
+        card = dataset_card(args.push_to_hub, cfg, info, rows)
         (Path(args.out) / "README.md").write_text(card)
         url = push_to_hub(Path(args.out), args.push_to_hub, private=args.private)
         print(f"pushed to {url}")

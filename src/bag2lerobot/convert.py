@@ -140,7 +140,34 @@ def convert(
         if created and out.exists():
             shutil.rmtree(out)
         raise
+    _append_conversion_log(out, reports)
     return reports
+
+
+def _conversion_log_path(out: Path) -> Path:
+    return Path(out) / "meta" / "conversion_log.json"
+
+
+def _append_conversion_log(out: Path, reports: list[ConversionReport]) -> None:
+    """Persist each episode's bag/segment/sync-quality summary to
+    ``out/meta/conversion_log.json``, merging with whatever an earlier ``convert`` call
+    already wrote there (append or not). ``--push-to-hub``'s dataset card reads this file
+    instead of the ``ConversionReport``s of just the current call, so it still lists a bag
+    converted before an ``--append`` instead of silently dropping it from the card every
+    time the dataset is re-pushed."""
+    path = _conversion_log_path(out)
+    rows = json.loads(path.read_text()) if path.exists() else []
+    for r in reports:
+        rows.append(
+            {
+                "bag": r.bag.name,
+                "segment": r.segment,
+                "frames": r.sync.frames,
+                "stale_frames": sum(s.stale_frames for s in r.sync.streams),
+                "max_gap_s": max((s.max_gap_s for s in r.sync.streams), default=0.0),
+            }
+        )
+    path.write_text(json.dumps(rows, indent=2))
 
 
 def _seed_joint_order(out: Path, cfg: Config) -> dict[str, list[str]]:

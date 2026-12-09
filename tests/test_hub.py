@@ -43,10 +43,11 @@ def test_push_to_hub_creates_repo_and_uploads(tmp_path, monkeypatch):
 def test_dataset_card_summarizes_bags_config_and_sync(make_bag, config_file, tmp_path):
     bag = make_bag(name="demo")
     out = tmp_path / "ds"
-    reports = convert([bag], load_config(config_file), out)
+    convert([bag], load_config(config_file), out)
     info = json.loads((out / "meta" / "info.json").read_text())
+    rows = json.loads((out / "meta" / "conversion_log.json").read_text())
 
-    card = dataset_card("me/my-dataset", load_config(config_file), info, reports)
+    card = dataset_card("me/my-dataset", load_config(config_file), info, rows)
 
     assert "me/my-dataset" in card
     assert "demo" in card  # source bag name
@@ -56,6 +57,24 @@ def test_dataset_card_summarizes_bags_config_and_sync(make_bag, config_file, tmp
     assert "observation.images" not in card  # no image feature in this config
     assert "timestamp" not in card  # index/bookkeeping column, not a user feature
     assert str(info["total_episodes"]) in card
+
+
+def test_conversion_log_accumulates_across_append_calls(make_bag, config_file, tmp_path):
+    out = tmp_path / "ds"
+    convert([make_bag(name="a")], load_config(config_file), out)
+    convert([make_bag(name="b")], load_config(config_file), out, append=True)
+
+    rows = json.loads((out / "meta" / "conversion_log.json").read_text())
+    assert [r["bag"] for r in rows] == ["a", "b"]
+
+    info = json.loads((out / "meta" / "info.json").read_text())
+    card = dataset_card("me/my-dataset", load_config(config_file), info, rows)
+    # a push-to-hub after --append still describes the bag from the earlier call,
+    # instead of the card silently losing it on every re-push.
+    assert "a" in card
+    assert "b" in card
+    assert "| a | 0 |" in card
+    assert "| b | 1 |" in card
 
 
 def test_cli_push_to_hub_writes_card_and_uploads(
