@@ -431,3 +431,26 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-10: Fixed `hub.dataset_card`: the "stale frames" column summed
+  `StreamReport.stale_frames` across every configured feature for one episode, instead
+  of using the episode-level `SyncResult.stale_frames` (the worst any single stream saw)
+  already defined in `sync.py` for exactly this purpose but never actually used anywhere
+  in the codebase. A stale period that hits every stream at once -- e.g. all topics
+  freezing together, the realistic case for a dropped recording chunk or a system pause
+  -- got multiplied by however many features are configured, so a published Hub dataset
+  card could report more stale frames than the episode even has frames: the same kind of
+  silently-wrong quality metric as the `trimmed_start_s`/`trimmed_end_s` and `rate_hz`
+  fixes from earlier sessions, just surfacing in the Hub card instead of the CLI/sync
+  report. `tests/test_hub.py::
+  test_dataset_card_stale_frames_is_not_inflated_by_overlapping_streams` reproduces it
+  with a `BagSpec.idle_gap` that drops messages on every topic at once (fails on the old
+  code reporting 23 stale frames against a true worst-stream count of 8, passes now).
+  Found while reading `hub.py` for how the card's quality numbers related to the
+  per-stream reports `cli.py` already prints, after noticing `SyncResult.stale_frames` had
+  no caller anywhere in the codebase despite being the obvious "one number per episode"
+  aggregate. Picked over "Stream extraction of a single huge bag" again (now deferred
+  sixteen sessions running, for the same reason as before: it needs `sync.py` to resample
+  incrementally while a window's bounds are still being discovered, which risks the
+  "never drop a frame"/"timestamp == frame_index / fps" invariants on a branch that
+  auto-merges with no review) because this was a concrete, silently-misleading number in
+  a user-facing, published artifact (the Hub card), with a fully scoped, low-risk fix.
