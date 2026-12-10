@@ -11,6 +11,7 @@ from bag2lerobot.cli import main
 from bag2lerobot.config import load_config
 from bag2lerobot.convert import convert
 from bag2lerobot.hub import HubError, dataset_card, push_to_hub
+from tests.conftest import BagSpec
 
 
 def test_push_to_hub_without_extra_raises_clear_error(tmp_path, monkeypatch):
@@ -56,6 +57,34 @@ def test_dataset_card_summarizes_bags_config_and_sync(make_bag, config_file, tmp
     assert "observation.images" not in card  # no image feature in this config
     assert "timestamp" not in card  # index/bookkeeping column, not a user feature
     assert str(info["total_episodes"]) in card
+
+
+def test_dataset_card_stale_frames_is_not_inflated_by_overlapping_streams(
+    make_bag, config_file, tmp_path
+):
+    """CONFIG's three features (observation.state, action, observation.ee_pose) come from
+    three different topics, but an idle_gap drops messages on every topic at once (e.g. a
+    system freeze), so all three streams go stale over roughly the same frames. The card's
+    'stale frames' column must report this episode's real quality signal -- the worst any
+    one stream saw, i.e. SyncResult.stale_frames, already used for exactly this -- not the
+    sum of every stream's count, which multiplies one real problem by however many
+    features are configured and can report more stale frames than the episode even has."""
+    bag = make_bag(spec=BagSpec(idle_gap=(1.0, 1.5)))
+    out = tmp_path / "ds"
+    reports = convert([bag], load_config(config_file), out)
+    info = json.loads((out / "meta" / "info.json").read_text())
+
+    card = dataset_card("me/my-dataset", load_config(config_file), info, reports)
+
+    report = reports[0]
+    correct = report.sync.stale_frames
+    inflated = sum(s.stale_frames for s in report.sync.streams)
+    assert correct > 0
+    assert inflated > correct  # the gap really does make more than one stream stale
+
+    row = next(line for line in card.splitlines() if line.startswith(f"| {bag.name}"))
+    reported = int(row.split("|")[4].strip())
+    assert reported == correct
 
 
 def test_cli_push_to_hub_writes_card_and_uploads(
