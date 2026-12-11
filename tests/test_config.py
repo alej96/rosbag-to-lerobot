@@ -89,6 +89,21 @@ def test_names_from_as_a_list_raises_a_clear_error():
         parse_config({"fps": 30, "features": {"a": {"topic": "/t", "names_from": ["name"]}}})
 
 
+@pytest.mark.parametrize("bad_topic", [["/t"], 123, {"name": "/t"}])
+def test_topic_as_a_non_string_raises_a_clear_error(bad_topic):
+    """'topic:' is the one field every feature needs, but unlike every other
+    string-typed config field (msg_dir, split_on, split_csv, field, names_from) it had
+    no type check at all. A YAML typo giving it a list (e.g. a stray '- ' before the
+    topic name) made FeatureSpec.topic unhashable, so extract_streams's
+    `by_topic.setdefault(spec.topic, [])` crashed with a raw, unhandled
+    'TypeError: unhashable type'; a scalar non-string (e.g. a bare number without
+    quotes) was hashable but then crashed differently, inside the "topic not in bag"
+    error message's `', '.join(missing)` once the topic predictably wasn't found
+    verbatim. Neither reached the user as the usual clear 'bag2lerobot: ...' message."""
+    with pytest.raises(ConfigError, match="'topic' must be a string"):
+        parse_config({"fps": 30, "features": {"a": {"topic": bad_topic}}})
+
+
 def test_names_as_a_proper_list_is_unaffected():
     cfg = parse_config(
         {"fps": 30, "features": {"a": {"topic": "/t", "field": "data", "names": ["x", "y", "z"]}}}
