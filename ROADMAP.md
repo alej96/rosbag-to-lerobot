@@ -109,6 +109,11 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
       explaining that H.264's yuv420p needs both dimensions even. `_open_video_streams`
       now checks every image feature's resolution before opening any container and
       raises a clear `ValueError` naming the feature and its resolution.
+- [x] **Reject a non-string `topic` with a clear error.** Every feature needs `topic`,
+      but unlike every other string-typed field it had no type check at all. A YAML
+      typo giving it a list crashed `extract_streams` with a raw `TypeError: unhashable
+      type`; a scalar non-string crashed differently once the topic predictably wasn't
+      found. `parse_config` now validates it like `field`/`names_from`/`msg_dir`.
 
 ## Needs the owner
 
@@ -431,3 +436,28 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-11: Fixed `config.parse_config`: `topic` -- the one field every feature
+  needs -- had no type validation, unlike every other string-typed config field
+  (`field`, `names_from`, `msg_dir`, `split_on`, `split_csv`). A YAML typo giving it a
+  list (e.g. a stray '- ' before the topic name) made `FeatureSpec.topic` unhashable,
+  so `extract_streams`'s `by_topic.setdefault(spec.topic, [])` crashed with a raw,
+  unhandled `TypeError: unhashable type: 'list'`. A scalar non-string (e.g. a bare
+  number typed without quotes) was hashable but crashed differently once it
+  predictably wasn't found among the bag's (string) topics: the "topic(s) not in bag"
+  error message's `', '.join(missing)` raised `TypeError: sequence item 0: expected
+  str instance, int found`. Neither was one of the clear `bag2lerobot: ...` messages
+  `cli.main` catches; both reached the user as an uncaught traceback instead.
+  `tests/test_config.py::test_topic_as_a_non_string_raises_a_clear_error` reproduces
+  both (fail on the old code with an unhandled `TypeError`, pass now with a clear
+  `ConfigError`). Picked over "Stream extraction of a single huge bag" again (now
+  deferred sixteen sessions running, for the same reason as before: it needs `sync.py`
+  to resample incrementally while a window's bounds are still being discovered, which
+  risks the "never drop a frame"/"timestamp == frame_index / fps" invariants on a
+  branch that auto-merges with no review) because this was a concrete crash-to-clear-
+  error gap in the single most load-bearing config field, found by checking every
+  feature-spec field in `config.py` for the same string/type coverage every other one
+  already had after exhausting the search for a new issue elsewhere in the codebase
+  (writer/sync/convert/hub/init chunking, append, and video-append end-to-end all
+  re-verified by hand this session with no fault found, plus a fresh real-bag network
+  run against `RobotisSW/rosbag_test4` and the full `lerobot`-marked suite against the
+  current `lerobot` 0.7.1 release, both still green).
