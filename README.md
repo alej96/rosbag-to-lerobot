@@ -67,7 +67,9 @@ bag2lerobot convert run*/ -c cfg.yaml -o ./ds --strict   # fail on stale frames
 
 Each bag becomes one episode. See [examples/so101_teleop.yaml](examples/so101_teleop.yaml)
 for the config format, including an `observation.images.*` feature (`type: image`) that
-maps a camera topic to video.
+maps a camera topic to video. A feature's name can be anything except `timestamp`,
+`frame_index`, `episode_index`, `index` or `task_index`, which are reserved for the
+dataset's own index columns.
 
 ### Generating a starter config
 

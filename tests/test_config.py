@@ -135,3 +135,18 @@ def test_non_mapping_sync_raises_a_clear_error():
     ConfigError."""
     with pytest.raises(ConfigError, match="'sync' must be a mapping"):
         parse_config({**BASE, "sync": ["hold"]})
+
+
+@pytest.mark.parametrize(
+    "key", ["timestamp", "frame_index", "episode_index", "index", "task_index"]
+)
+def test_feature_key_matching_reserved_index_column_raises_a_clear_error(key):
+    """A feature named 'timestamp', 'index', 'frame_index', 'episode_index' or
+    'task_index' used to parse without error, but writer.write_dataset's
+    INDEX_FEATURES ``dict.update`` for those same five names then silently overwrote
+    the feature's data and info.json schema with the dataset's own index column,
+    discarding whatever was configured -- no exception, no warning, just a corrupted
+    dataset (e.g. a 'timestamp' feature mapped to a real gripper topic ends up holding
+    frame_index / fps instead of the gripper signal)."""
+    with pytest.raises(ConfigError, match=f"feature '{key}': this name is reserved"):
+        parse_config({"fps": 30, "features": {key: {"topic": "/t"}}})

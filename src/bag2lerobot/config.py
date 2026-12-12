@@ -10,6 +10,10 @@ import yaml
 SYNC_METHODS = ("hold", "linear")
 TIME_SOURCES = ("header", "bag")
 FEATURE_TYPES = ("numeric", "image")
+# Column names writer.py's INDEX_FEATURES reserves for every episode (timestamp,
+# frame/episode/task index); a feature using one of these keys would silently have its
+# data overwritten by dict.update in writer.write_dataset.
+RESERVED_FEATURE_KEYS = ("timestamp", "frame_index", "episode_index", "index", "task_index")
 
 
 @dataclass
@@ -84,6 +88,10 @@ def parse_config(data: dict) -> Config:
 
     features = []
     for key, spec in raw_features.items():
+        if key in RESERVED_FEATURE_KEYS:
+            raise ConfigError(
+                f"feature '{key}': this name is reserved for the dataset's own index column"
+            )
         if not isinstance(spec, dict) or "topic" not in spec:
             raise ConfigError(f"feature '{key}' needs a 'topic'")
         feat_type = spec.get("type", "numeric")
