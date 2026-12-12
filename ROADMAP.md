@@ -431,3 +431,24 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-12: Fixed `config.parse_config`: a feature named `timestamp`, `frame_index`,
+  `episode_index`, `index` or `task_index` (plausible names for a raw hardware
+  timestamp or a numeric "index" signal) used to parse without error, but
+  `writer.write_dataset`'s `INDEX_FEATURES` `dict.update` for those same five reserved
+  column names then silently overwrote the feature's per-frame data and its
+  `info.json` schema entry with the dataset's own index column -- not a crash, total
+  silent data loss with no warning. E.g. a `timestamp` feature mapped to a real
+  `/gripper/cmd` topic ended up holding `frame_index / fps` in every row instead of
+  the gripper signal that was configured. `parse_config` now rejects a feature key
+  matching one of the five reserved names up front.
+  `tests/test_config.py::test_feature_key_matching_reserved_index_column_raises_a_clear_error`
+  reproduces it for all five names (fails on the old code with `DID NOT RAISE
+  ConfigError` and a corrupted dataset written, passes now). Picked over "Stream
+  extraction of a single huge bag" again (now deferred sixteen sessions running, for
+  the same reason as before: it needs `sync.py` to resample incrementally while a
+  window's bounds are still being discovered, which risks the "never drop a
+  frame"/"timestamp == frame_index / fps" invariants on a branch that auto-merges with
+  no review) because this was a concrete, silent, total-data-loss bug in the core
+  numeric-feature path (not an edge case of video/split/append) that could hit any
+  user's first conversion, found by reading `writer.py`'s reserved column names
+  against `config.py`'s feature-key validation (which had none).
