@@ -135,3 +135,18 @@ def test_non_mapping_sync_raises_a_clear_error():
     ConfigError."""
     with pytest.raises(ConfigError, match="'sync' must be a mapping"):
         parse_config({**BASE, "sync": ["hold"]})
+
+
+@pytest.mark.parametrize("bad", [["/follower/joint_states"], 5, {"name": "/t"}, None])
+def test_topic_as_a_non_string_raises_a_clear_error(bad):
+    """'topic:' had no type check, only an existence check, so a YAML typo giving it a
+    list, number or mapping instead of a plain topic name reached `extract.py`'s
+    `by_topic` dict keyed by `spec.topic` unvalidated. An unhashable topic (a list or
+    mapping) crashed `by_topic.setdefault(spec.topic, [])` with a raw
+    'unhashable type' TypeError; a hashable-but-wrong-type topic (e.g. an int) never
+    matched any real (string) topic and then crashed the "topic(s) not in bag" error
+    message itself, since `', '.join(missing)` can't join a non-string. Either way this
+    reached the user as an uncaught TypeError instead of the usual 'bag2lerobot: ...'
+    message every other bad-config field already gets."""
+    with pytest.raises(ConfigError, match="'topic' must be a string"):
+        parse_config({"fps": 30, "features": {"a": {"topic": bad}}})
