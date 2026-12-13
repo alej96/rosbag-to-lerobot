@@ -431,3 +431,25 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-13: Fixed `config.parse_config`: a feature's `topic` had only an existence
+  check (`"topic" not in spec`), never a type check, unlike every other string-typed
+  config field fixed in previous sessions. A YAML typo giving `topic:` a list, mapping
+  or number instead of a plain topic string reached `extract.py`'s `by_topic` dict,
+  keyed unvalidated by `spec.topic`: an unhashable topic (a list or mapping) crashed
+  `by_topic.setdefault(spec.topic, [])` with a raw `TypeError: unhashable type`, and a
+  hashable-but-wrong-type topic (e.g. an int) never matched any real topic and then
+  crashed the "topic(s) not in bag" error message itself, since `', '.join(missing)`
+  can't join a non-string. Either way this reached the user as an uncaught `TypeError`
+  instead of the usual `bag2lerobot: ...` message, since `cli.main`'s except clause
+  catches `ValueError`/`ConfigError` but not `TypeError`.
+  `tests/test_config.py::test_topic_as_a_non_string_raises_a_clear_error` reproduces
+  both crash shapes (fails on the old code with an unhandled `TypeError`, passes now
+  with a clear `ConfigError`). Picked over "Stream extraction of a single huge bag"
+  again (now deferred sixteen sessions running, for the same reason as before: it needs
+  `sync.py` to resample incrementally while a window's bounds are still being
+  discovered, which risks the "never drop a frame"/"timestamp == frame_index / fps"
+  invariants on a branch that auto-merges with no review) because this was a concrete
+  crash-to-clear-error gap in the same family as the field-type-validation fixes from
+  several previous sessions, found by checking every feature-spec field against the
+  string-type coverage those established and noticing `topic` -- the one field every
+  single feature needs -- had never gotten the same check.
