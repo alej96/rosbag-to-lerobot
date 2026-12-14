@@ -18,6 +18,12 @@ from bag2lerobot.extract import (
 from bag2lerobot.sync import SyncResult, synchronize
 from bag2lerobot.writer import DEFAULT_DATA_FILES_SIZE_IN_MB, Episode, write_dataset
 
+# A per-episode source-bag log, separate from LeRobot's own meta/ files (so it never
+# risks the real LeRobotDataset loader) and appended to, not overwritten, by every
+# convert() call -- including --append ones -- so a dataset card built from it still
+# covers episodes from earlier calls instead of only the one that just ran.
+SOURCE_LOG_PATH = "meta/source_bags.jsonl"
+
 
 @dataclass
 class ConversionReport:
@@ -128,7 +134,7 @@ def convert(
                 result.images = {}
 
     try:
-        write_dataset(
+        info = write_dataset(
             out,
             episodes(),
             cfg.fps,
@@ -140,7 +146,44 @@ def convert(
         if created and out.exists():
             shutil.rmtree(out)
         raise
+    _append_source_log(out, reports, episode_offset=info["total_episodes"] - len(reports))
     return reports
+
+
+def _append_source_log(out: Path, reports: list[ConversionReport], episode_offset: int) -> None:
+    """Append this call's episodes to ``out``'s source-bag log (one JSON object per
+    line: absolute episode index, source bag, split segment, frame/quality stats), so
+    a dataset card built later (see ``hub.read_source_log``) still lists episodes from
+    an earlier ``convert``/``--append`` call, not just the one that just ran."""
+    path = out / SOURCE_LOG_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        for i, r in enumerate(reports):
+            stale = sum(s.stale_frames for s in r.sync.streams)
+            gap = max((s.max_gap_s for s in r.sync.streams), default=0.0)
+            f.write(
+                json.dumps(
+                    {
+                        "episode_index": episode_offset + i,
+                        "bag": r.bag.name,
+                        "segment": r.segment,
+                        "frames": r.sync.frames,
+                        "stale_frames": stale,
+                        "max_gap_s": gap,
+                    }
+                )
+                + "\n"
+            )
+
+
+def read_source_log(out: Path) -> list[dict]:
+    """Every episode ever logged by ``_append_source_log`` for the dataset at ``out``,
+    across every ``convert``/``--append`` call that produced it (``[]`` for a dataset
+    written before this log existed)."""
+    path = Path(out) / SOURCE_LOG_PATH
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
 def _seed_joint_order(out: Path, cfg: Config) -> dict[str, list[str]]:

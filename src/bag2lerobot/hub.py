@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from bag2lerobot.config import Config
-from bag2lerobot.convert import ConversionReport
 from bag2lerobot.writer import INDEX_FEATURES
 
 
@@ -13,9 +12,16 @@ class HubError(ValueError):
     pass
 
 
-def dataset_card(repo_id: str, cfg: Config, info: dict, reports: list[ConversionReport]) -> str:
+def dataset_card(repo_id: str, cfg: Config, info: dict, source_log: list[dict]) -> str:
     """Build a Hub dataset card (README.md) describing the bags, config and sync quality
-    that produced this dataset, so it's reviewable without re-running the conversion."""
+    that produced this dataset, so it's reviewable without re-running the conversion.
+
+    ``source_log`` is the dataset's full per-episode history from ``convert.read_source_log``,
+    not just the episodes a single ``convert``/``--append`` call just added: re-pushing after
+    ``--append`` would otherwise overwrite the card with a "Source bags" table only covering
+    the newest call, looking as if every earlier bag's episodes had vanished even though
+    they're still in the dataset.
+    """
     lines = [
         "---",
         "license: mit",
@@ -39,11 +45,12 @@ def dataset_card(repo_id: str, cfg: Config, info: dict, reports: list[Conversion
         "| bag | episode | frames | stale frames | max gap (s) |",
         "|---|---|---|---|---|",
     ]
-    for i, r in enumerate(reports):
-        label = r.bag.name if r.segment == 0 else f"{r.bag.name} (segment {r.segment})"
-        stale = sum(s.stale_frames for s in r.sync.streams)
-        gap = max((s.max_gap_s for s in r.sync.streams), default=0.0)
-        lines.append(f"| {label} | {i} | {r.sync.frames} | {stale} | {gap:.3f} |")
+    for row in source_log:
+        label = row["bag"] if row["segment"] == 0 else f"{row['bag']} (segment {row['segment']})"
+        lines.append(
+            f"| {label} | {row['episode_index']} | {row['frames']} | {row['stale_frames']} | "
+            f"{row['max_gap_s']:.3f} |"
+        )
 
     lines += ["", "## Features", "", "| key | dtype | shape |", "|---|---|---|"]
     for key, feat in info["features"].items():
