@@ -26,9 +26,10 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
       becomes an `action.<name>`/`observation.state.<name>` candidate, picked by the
       same leader/follower-style name hints as joints.
 - [x] **Push to the Hub.** `--push-to-hub user/name` uploads with `huggingface_hub` and
-      writes a dataset card (source bags, sync stats, config used). Follow-up: once
-      `--append` lands, re-push should update the card and only upload new/changed files
-      instead of re-uploading the whole dataset.
+      writes a dataset card (source bags, sync stats, config used). Follow-up: the card
+      now covers every bag ever converted into the dataset, not just the latest
+      `--append` call (fixed below); re-push still re-uploads every file instead of only
+      new/changed ones.
 - [x] **Per-feature resampling policies.** Per-feature `sync` override (e.g. hold for
       gripper commands, linear for joint positions) and `max_staleness_s`.
 - [x] **Chunk data files by size.** The writer now splits the data parquet across
@@ -431,3 +432,26 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-14: Fixed `hub.dataset_card`: its "Source bags" table was built only from the
+  `ConversionReport`s of the single `convert`/`--append` call that just ran, so a card
+  re-pushed after `--append` silently dropped every bag from an earlier call even
+  though those episodes are still in the dataset -- the header's "Episodes" count (read
+  from the cumulative `info.json`) and the table's row count then disagreed, looking as
+  if the earlier bags had vanished. Added a small sidecar log
+  (`meta/source_bags.jsonl`, written by `convert.convert`, separate from LeRobot's own
+  `meta/` files so it can't risk the real `LeRobotDataset` loader) that every
+  `convert`/`--append` call appends its episodes to instead of overwriting; `dataset_card`
+  now reads the dataset's full history from it (`convert.read_source_log`) instead of
+  taking `ConversionReport`s directly. `tests/test_hub.py::
+  test_dataset_card_keeps_earlier_bags_after_append` reproduces it (fails on the old code
+  with the first bag missing from the re-pushed card, passes now with both bags listed).
+  A dataset converted before this log existed has no history for episodes written before
+  this change, which is an acceptable gap for a project with no real external datasets
+  yet. Picked over "Stream extraction of a single huge bag" again (now deferred sixteen
+  sessions running, for the same reason as before: it needs `sync.py` to resample
+  incrementally while a window's bounds are still being discovered, which risks the
+  "never drop a frame"/"timestamp == frame_index / fps" invariants on a branch that
+  auto-merges with no review) because this was a concrete, demonstrable correctness bug
+  in the already-shipped `--append`+`--push-to-hub` combination the README explicitly
+  documents as supported, found by tracing what `dataset_card` actually receives across
+  two `convert` calls.
