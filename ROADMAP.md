@@ -501,3 +501,31 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   invariants on a branch that auto-merges with no review) because this was the single
   most real, most-repeated, best-understood unfixed bug in the project, and the CI
   finding explains a project-wide problem no roadmap item had ever named.
+- 2026-12-19: Fixed `config.load_config`: a relative `split_csv` or `msg_dir` path was
+  resolved against the process's current working directory instead of the config
+  file's own directory. The README's own examples keep `msg_dir`/the split CSV right
+  next to the config that names them -- the natural layout for a project -- but that
+  only worked by accident, when `bag2lerobot` happened to be invoked from the same
+  directory the config lived in; running it from anywhere else (a repo root, a CI job
+  that `cd`s elsewhere first) made a perfectly correct relative path fail with "file
+  not found"/"is not a directory", giving no hint it was a path-resolution bug rather
+  than a missing file. `load_config` now resolves both against the config file's
+  directory (an absolute path, or a bare `parse_config(dict)` call with no file, is
+  left untouched). `tests/test_config.py::test_split_csv_resolves_relative_to_the_config_file_not_the_cwd`
+  and three sibling tests reproduce it (the first two fail on the old code with the
+  path left as the bare relative string instead of resolved, pass now) and confirm
+  absolute paths and direct `parse_config` calls are unaffected. This fix was actually
+  implemented (and tested) on 2026-12-15, but never reached `main`: it hit exactly the
+  `lerobot-compat` CI outage documented above, so its branch sat on `origin` with a
+  failed check and no PR for days, invisible to a `git log main`-only view. Rather than
+  re-discover the same fix from scratch, this session found the stuck branch, confirmed
+  it still applies cleanly and is still correct against today's `main`, and reshipped it
+  under today's date. Picked over "Stream extraction of a single huge bag" again (now
+  deferred seventeen sessions running, for the same reason as every previous session: it
+  needs `sync.py` to resample incrementally while a window's bounds are still being
+  discovered, which risks the "never drop a frame"/"timestamp == frame_index / fps"
+  invariants on a branch that auto-merges with no review) because reviving a real,
+  already-tested fix stuck behind the CI outage was more valuable than risking that
+  invariant, and because at least two dozen `claude/2026-11-*`/`claude/2026-12-*`
+  branches on `origin` likely hold other genuine fixes stuck the same way -- worth a
+  dedicated session to triage once the CI job itself is fixed (see "Needs the owner").
