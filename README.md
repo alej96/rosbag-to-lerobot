@@ -190,6 +190,12 @@ custom_msgs/
 msg_dir: custom_msgs
 ```
 
+A relative `msg_dir` (as above) and a relative `split_csv` are resolved against the
+config file's own directory, not whatever directory you happen to run `bag2lerobot`
+from, so a config can keep its `msg_dir`/CSV alongside it and `convert` from anywhere
+(e.g. a repo root or a CI job) without the paths breaking. Use an absolute path if you
+need to point elsewhere.
+
 `inspect` and `init` take the same thing as `--msg-dir`, since they run before a config
 exists:
 
