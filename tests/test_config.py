@@ -1,6 +1,6 @@
 import pytest
 
-from bag2lerobot.config import ConfigError, parse_config
+from bag2lerobot.config import ConfigError, load_config, parse_config
 
 BASE = {"fps": 30, "features": {"a": {"topic": "/t"}}}
 
@@ -149,3 +149,62 @@ def test_feature_topic_as_a_non_string_raises_a_clear_error(bad):
     value's repr instead of what's actually wrong with the config."""
     with pytest.raises(ConfigError, match="'topic' must be a non-empty string"):
         parse_config({"fps": 30, "features": {"a": {"topic": bad}}})
+
+
+def test_split_csv_resolves_relative_to_the_config_file_not_the_cwd(tmp_path):
+    """'split_csv: episodes.csv' is naturally written relative to the config file that
+    names it -- the README's own example keeps them side by side -- but ``load_config``
+    used to leave the string untouched, so ``extract.csv_windows`` later resolved it
+    against the process's current working directory instead. That only worked by
+    accident, when bag2lerobot happened to be invoked from the same directory as the
+    config; running it from anywhere else (a repo root, a CI job) silently looked for
+    the CSV in the wrong place and failed with a 'file not found' that gave no hint it
+    was a path-resolution problem, not a missing file. ``cfg.split_csv`` must now be the
+    CSV's real path regardless of the caller's cwd."""
+    configs_dir = tmp_path / "configs"
+    configs_dir.mkdir()
+    (configs_dir / "episodes.csv").write_text("start,end\n0.0,1.0\n")
+    (configs_dir / "cfg.yaml").write_text(
+        "fps: 30\nsplit_csv: episodes.csv\nfeatures:\n  a:\n    topic: /t\n"
+    )
+    cfg = load_config(configs_dir / "cfg.yaml")
+    assert cfg.split_csv == str(configs_dir / "episodes.csv")
+
+
+def test_msg_dir_resolves_relative_to_the_config_file_not_the_cwd(tmp_path):
+    """Same config-relative-path gap as 'split_csv', for 'msg_dir' (the README's example
+    also keeps it as a sibling of the config file)."""
+    configs_dir = tmp_path / "configs"
+    (configs_dir / "custom_msgs").mkdir(parents=True)
+    (configs_dir / "cfg.yaml").write_text(
+        "fps: 30\nmsg_dir: custom_msgs\nfeatures:\n  a:\n    topic: /t\n"
+    )
+    cfg = load_config(configs_dir / "cfg.yaml")
+    assert cfg.msg_dir == str(configs_dir / "custom_msgs")
+
+
+def test_absolute_split_csv_and_msg_dir_are_left_untouched(tmp_path):
+    """An absolute path should never be rewritten, regardless of where the config file
+    lives."""
+    (tmp_path / "episodes.csv").write_text("start,end\n0.0,1.0\n")
+    (tmp_path / "custom_msgs").mkdir()
+    configs_dir = tmp_path / "configs"
+    configs_dir.mkdir()
+    (configs_dir / "cfg.yaml").write_text(
+        f"fps: 30\nsplit_csv: {tmp_path / 'episodes.csv'}\n"
+        f"msg_dir: {tmp_path / 'custom_msgs'}\nfeatures:\n  a:\n    topic: /t\n"
+    )
+    cfg = load_config(configs_dir / "cfg.yaml")
+    assert cfg.split_csv == str(tmp_path / "episodes.csv")
+    assert cfg.msg_dir == str(tmp_path / "custom_msgs")
+
+
+def test_parse_config_without_base_dir_leaves_paths_as_given():
+    """Calling ``parse_config`` directly with a dict (no config file, hence no directory
+    to resolve against -- e.g. every other test in this file) must behave exactly as
+    before: a path passes through unchanged. ('msg_dir' also requires the directory to
+    exist, so it's exercised via the error message instead of a successful parse.)"""
+    cfg = parse_config({**BASE, "split_csv": "episodes.csv"})
+    assert cfg.split_csv == "episodes.csv"
+    with pytest.raises(ConfigError, match="msg_dir 'custom_msgs' is not a directory"):
+        parse_config({**BASE, "msg_dir": "custom_msgs"})
