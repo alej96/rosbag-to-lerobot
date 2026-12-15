@@ -62,10 +62,26 @@ def _as_float(value, what: str) -> float:
 
 def load_config(path: str | Path) -> Config:
     data = yaml.safe_load(Path(path).read_text()) or {}
-    return parse_config(data)
+    return parse_config(data, base_dir=Path(path).resolve().parent)
 
 
-def parse_config(data: dict) -> Config:
+def _resolve(value: str | None, base_dir: Path | None) -> str | None:
+    """Resolve a config-relative path (e.g. 'split_csv', 'msg_dir') against the config
+    file's own directory, not the process's current working directory. Without this, a
+    project that keeps a config and the CSV/msg_dir it points to side by side (the
+    natural layout) only works when bag2lerobot happens to be run from that directory;
+    run from anywhere else (e.g. the repo root, as most CLI tools expect), a relative
+    path silently resolves against the wrong directory and fails with a "not found"
+    error that looks like a missing file, not a path-resolution bug. An absolute path,
+    or a direct ``parse_config(dict)`` call with no ``base_dir`` (e.g. existing tests),
+    is left untouched."""
+    if not value or base_dir is None or Path(value).is_absolute():
+        return value
+    return str(base_dir / value)
+
+
+def parse_config(data: dict, base_dir: str | Path | None = None) -> Config:
+    base_dir = Path(base_dir) if base_dir is not None else None
     if not isinstance(data, dict):
         raise ConfigError(
             "config must be a YAML mapping with top-level keys like 'fps' and 'features', "
@@ -164,11 +180,13 @@ def parse_config(data: dict) -> Config:
     split_csv = data.get("split_csv")
     if split_csv is not None and not isinstance(split_csv, str):
         raise ConfigError("'split_csv' must be a path to a CSV file (string)")
+    split_csv = _resolve(split_csv, base_dir)
     msg_dir = data.get("msg_dir")
     if msg_dir is not None and not isinstance(msg_dir, str):
         raise ConfigError(
             "'msg_dir' must be a path to a directory of custom '<package>/msg/*.msg' files"
         )
+    msg_dir = _resolve(msg_dir, base_dir)
     set_splits = [
         name
         for name, val in (
