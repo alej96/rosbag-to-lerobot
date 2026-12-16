@@ -41,7 +41,9 @@ one small YAML file.
   (e.g. a gripper command on `std_msgs/Float64`) as `action.<name>`/
   `observation.state.<name>` candidates, using the same name hints as joints
 - `--push-to-hub user/name` uploads the dataset to the Hugging Face Hub and writes a
-  dataset card (source bags, sync quality, features); needs the `hub` extra
+  dataset card (source bags, sync quality, features); needs the `hub` extra. The card's
+  source-bag table covers every episode converted so far, including ones from earlier
+  `--append` calls, not just the bags from the current `convert` invocation
 - `msg_dir` registers custom message types from `.msg` files for bags that use types
   `rosbags` doesn't ship and that aren't embedded in the bag itself
 - Output is checked in CI by loading it with the real `lerobot` `LeRobotDataset`
@@ -151,6 +153,9 @@ names -- whether from `names_from` or an explicit `names:` list) as the dataset 
 at `-o`; `--append` checks this and fails with a clear error otherwise. Episode and
 frame indices continue from the existing dataset, new data/video files are added
 alongside the old ones, and `meta/stats.json` is recomputed over the combined dataset.
+`meta/source_bags.json` keeps a per-episode log of which bag produced it, so a
+`--push-to-hub` dataset card built after several `--append` calls still lists every
+episode's source bag, not only the ones added by the most recent call.
 `--append` and `--overwrite` can't be used together.
 
 ### Large conversions

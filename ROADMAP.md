@@ -26,9 +26,10 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
       becomes an `action.<name>`/`observation.state.<name>` candidate, picked by the
       same leader/follower-style name hints as joints.
 - [x] **Push to the Hub.** `--push-to-hub user/name` uploads with `huggingface_hub` and
-      writes a dataset card (source bags, sync stats, config used). Follow-up: once
-      `--append` lands, re-push should update the card and only upload new/changed files
-      instead of re-uploading the whole dataset.
+      writes a dataset card (source bags, sync stats, config used). The card now covers
+      every episode converted so far across `--append` calls, not just the newest ones
+      (fixed 2026-12-16). Remaining follow-up: re-push should only upload new/changed
+      files instead of re-uploading the whole dataset every time.
 - [x] **Per-feature resampling policies.** Per-feature `sync` override (e.g. hold for
       gripper commands, linear for joint positions) and `max_staleness_s`.
 - [x] **Chunk data files by size.** The writer now splits the data parquet across
@@ -431,3 +432,23 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-16: Fixed the interaction between two already-shipped features, `--append`
+  and `--push-to-hub`: `hub.dataset_card` built its source-bags table from only the
+  `ConversionReport`s returned by the current `convert` call, so pushing again after an
+  `--append` silently dropped every earlier bag's row from the published README and
+  mislabeled the newly added episodes starting back at index 0 instead of continuing
+  from the dataset's existing total -- a real correctness bug in a document real users
+  publish and rely on, not just a display glitch, found while reading `hub.py` and
+  `cli.py`'s `_convert` for how `--append` and `--push-to-hub` combine (the "once
+  `--append` lands..." follow-up noted when `--push-to-hub` first shipped, about
+  re-upload efficiency, pointed at this same combination without naming this bug).
+  `convert.convert` now writes/extends `meta/source_bags.json`, a per-episode log of
+  bag, segment, episode index and sync quality that survives across `--append` calls;
+  `dataset_card` reads the full log instead of taking `ConversionReport`s directly.
+  `tests/test_hub.py::test_dataset_card_keeps_earlier_episodes_after_append` reproduces
+  it (fails on the old code with the first bag's row and `source_bags.json` itself
+  missing, passes now with both bags present and the second at episode index 1, not 0).
+  Picked over "Stream extraction of a single huge bag" again (now deferred sixteen
+  sessions running, for the same reason as before) because this was a concrete,
+  already-flagged correctness gap between two shipped features rather than a new
+  speculative one.
