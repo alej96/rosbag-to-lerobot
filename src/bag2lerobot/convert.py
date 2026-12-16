@@ -127,6 +127,11 @@ def convert(
                 result.values = {}
                 result.images = {}
 
+    episode_offset = 0
+    info_path = out / "meta" / "info.json"
+    if append and info_path.exists():
+        episode_offset = json.loads(info_path.read_text()).get("total_episodes", 0)
+
     try:
         write_dataset(
             out,
@@ -140,7 +145,36 @@ def convert(
         if created and out.exists():
             shutil.rmtree(out)
         raise
+    _update_source_bags_log(out, reports, episode_offset, append)
     return reports
+
+
+def _update_source_bags_log(
+    out: Path, reports: list[ConversionReport], episode_offset: int, append: bool
+) -> None:
+    """Record each new episode's source bag, segment and sync quality to
+    ``meta/source_bags.json``, so ``hub.dataset_card`` can describe the dataset's full
+    history instead of only the episodes from the most recent ``convert`` call.
+
+    Without this, ``--append``-ing new episodes and then ``--push-to-hub`` again
+    overwrote the dataset card using only the newly added episodes: earlier bags'
+    rows disappeared from the published card, and the new episodes were mislabeled
+    starting from index 0 instead of continuing from the dataset's existing total.
+    """
+    path = out / "meta" / "source_bags.json"
+    records = json.loads(path.read_text()) if append and path.exists() else []
+    for i, r in enumerate(reports):
+        records.append(
+            {
+                "bag": r.bag.name,
+                "segment": r.segment,
+                "episode_index": episode_offset + i,
+                "frames": r.sync.frames,
+                "stale_frames": r.sync.stale_frames,
+                "max_gap_s": max((s.max_gap_s for s in r.sync.streams), default=0.0),
+            }
+        )
+    path.write_text(json.dumps(records, indent=2))
 
 
 def _seed_joint_order(out: Path, cfg: Config) -> dict[str, list[str]]:

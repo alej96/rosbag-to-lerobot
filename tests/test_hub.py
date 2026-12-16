@@ -43,10 +43,11 @@ def test_push_to_hub_creates_repo_and_uploads(tmp_path, monkeypatch):
 def test_dataset_card_summarizes_bags_config_and_sync(make_bag, config_file, tmp_path):
     bag = make_bag(name="demo")
     out = tmp_path / "ds"
-    reports = convert([bag], load_config(config_file), out)
+    convert([bag], load_config(config_file), out)
     info = json.loads((out / "meta" / "info.json").read_text())
+    source_bags = json.loads((out / "meta" / "source_bags.json").read_text())
 
-    card = dataset_card("me/my-dataset", load_config(config_file), info, reports)
+    card = dataset_card("me/my-dataset", load_config(config_file), info, source_bags)
 
     assert "me/my-dataset" in card
     assert "demo" in card  # source bag name
@@ -56,6 +57,30 @@ def test_dataset_card_summarizes_bags_config_and_sync(make_bag, config_file, tmp
     assert "observation.images" not in card  # no image feature in this config
     assert "timestamp" not in card  # index/bookkeeping column, not a user feature
     assert str(info["total_episodes"]) in card
+
+
+def test_dataset_card_keeps_earlier_episodes_after_append(make_bag, config_file, tmp_path):
+    """Before this, --push-to-hub after --append regenerated the card from only the
+    newest convert call's episodes: earlier bags' rows vanished and the new episodes
+    were mislabeled starting back at index 0 instead of continuing the dataset's total.
+    """
+    cfg = load_config(config_file)
+    out = tmp_path / "ds"
+    bag1 = make_bag(name="first")
+    bag2 = make_bag(name="second")
+    convert([bag1], cfg, out)
+    convert([bag2], cfg, out, append=True)
+
+    info = json.loads((out / "meta" / "info.json").read_text())
+    source_bags = json.loads((out / "meta" / "source_bags.json").read_text())
+    card = dataset_card("me/my-dataset", cfg, info, source_bags)
+
+    assert "first" in card
+    assert "second" in card
+    records_by_bag = {r["bag"]: r for r in source_bags}
+    assert records_by_bag["first"]["episode_index"] == 0
+    assert records_by_bag["second"]["episode_index"] == 1
+    assert "| second | 1 |" in card
 
 
 def test_cli_push_to_hub_writes_card_and_uploads(
