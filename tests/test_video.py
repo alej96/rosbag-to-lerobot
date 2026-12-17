@@ -60,6 +60,30 @@ def test_image_feature_is_encoded_to_mp4(make_bag, tmp_path):
     assert int(first[0, 0, 0]) < int(last[0, 0, 0])
 
 
+def test_video_stream_rate_matches_exact_fps_not_rounded(make_bag, tmp_path):
+    """The encoded video's own frame rate used to be round(fps), which drifts from
+    from_timestamp/to_timestamp (and the data parquet's timestamp column) -- both
+    computed with the exact fps -- for any non-integer fps (e.g. a camera rate of
+    23.976 or, here, 12.5). LeRobot seeks into the video by time using those exact
+    timestamps, so a rounded container rate makes it land on the wrong frame once the
+    drift between round(fps) and fps accumulates."""
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(IMAGE_CONFIG.replace("fps: 10", "fps: 12.5"))
+    bag = make_bag(spec=BagSpec(seconds=1.0, camera_hz=25))
+    out = tmp_path / "ds"
+    convert([bag], load_config(cfg_path), out)
+
+    video_path = out / "videos" / "observation.images.cam" / "chunk-000" / "file-000.mp4"
+    container = av.open(str(video_path))
+    stream = container.streams.video[0]
+    assert float(stream.average_rate) == pytest.approx(12.5, abs=1e-3)
+
+    decoded = list(container.decode(video=0))
+    assert len(decoded) > 1
+    for i, frame in enumerate(decoded):
+        assert frame.time == pytest.approx(i / 12.5, abs=1e-6)
+
+
 def test_image_frames_span_episode_boundaries_in_one_video(make_bag, tmp_path):
     cfg_path = tmp_path / "cfg.yaml"
     cfg_path.write_text(IMAGE_CONFIG)

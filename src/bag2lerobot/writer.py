@@ -6,6 +6,7 @@ import itertools
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -421,7 +422,11 @@ def _open_video_streams(
         )
         path.parent.mkdir(parents=True, exist_ok=True)
         container = av.open(str(path), mode="w")
-        stream = container.add_stream(VIDEO_CODEC, rate=round(fps))
+        # A rational close to `fps` (not round(fps)) keeps each encoded frame's
+        # presentation time equal to frame_index / fps; rounding to an integer rate
+        # would drift from `from_timestamp`/`to_timestamp` (computed with exact `fps`)
+        # for any non-integer fps, e.g. 23.976 or 29.97.
+        stream = container.add_stream(VIDEO_CODEC, rate=Fraction(fps).limit_denominator(100_000))
         h, w, _ = image_shapes[key]
         stream.height = h
         stream.width = w
