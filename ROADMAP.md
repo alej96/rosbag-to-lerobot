@@ -431,3 +431,26 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   branch that auto-merges with no review) because this was a concrete silent-data-
   corruption gap in the same family as several previous config-validation fixes, found
   by checking every config field for the same string/type coverage after that pattern.
+- 2026-12-17: Fixed `writer._open_video_streams`: an image feature's encoded MP4 used
+  `round(fps)` as the container's own frame rate, which only equals the dataset's
+  configured `fps` when `fps` happens to be a whole number. For any non-integer `fps`
+  (e.g. a camera running at 23.976/29.97, or any fractional rate a user configures),
+  each encoded frame's presentation time inside the video (`i / round(fps)`) drifts from
+  `from_timestamp`/`to_timestamp` and the data parquet's `timestamp` column (both
+  `i / fps` exactly) -- the same "timestamp == frame_index / fps" invariant this project
+  treats as load-bearing, just broken inside the video container instead of the parquet.
+  LeRobot seeks into the video by time using those exact timestamps, so the drift (e.g.
+  12.5 fps rounding to 12, a ~4% rate error) accumulates and eventually picks the wrong
+  frame. Now uses `Fraction(fps).limit_denominator(100_000)` as the container rate
+  instead, which matches `fps` exactly for integer configs (every existing test) and
+  closely for fractional ones. `tests/test_video.py::
+  test_video_stream_rate_matches_exact_fps_not_rounded` reproduces it with `fps: 12.5`
+  (fails on the old code with the container at 12.0 and every decoded frame's timestamp
+  off by a growing amount, passes now with exact timestamps). Picked over "Stream
+  extraction of a single huge bag" again (now deferred sixteen sessions running, for the
+  same reason as before: it needs `sync.py` to resample incrementally while a window's
+  bounds are still being discovered, which risks the "never drop a frame"/"timestamp ==
+  frame_index / fps" invariants on a branch that auto-merges with no review) because this
+  was a concrete, silent violation of that same core invariant for a realistic class of
+  configs (any non-integer fps), found while reading `writer.py`'s video path for
+  anything the many recent image/video fixes hadn't already covered.
