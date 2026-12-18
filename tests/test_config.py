@@ -135,3 +135,17 @@ def test_non_mapping_sync_raises_a_clear_error():
     ConfigError."""
     with pytest.raises(ConfigError, match="'sync' must be a mapping"):
         parse_config({**BASE, "sync": ["hold"]})
+
+
+@pytest.mark.parametrize("bad", [["/follower/joint_states"], 5, {"name": "/t"}, None, ""])
+def test_feature_topic_as_a_non_string_raises_a_clear_error(bad):
+    """A feature's 'topic:' had no type check beyond key presence, so a YAML typo giving
+    it a list, number, mapping or blank value reached extract.py's `by_topic` dict keyed
+    by `spec.topic` unvalidated. An unhashable topic (a list or mapping) crashed
+    `by_topic.setdefault(spec.topic, [])` with a raw 'unhashable type' TypeError instead
+    of the usual clear ConfigError every other bad-config field already gets; a
+    hashable-but-wrong-type topic (e.g. an int, or blank) never matched any real topic
+    and surfaced only as a confusing 'topic(s) not in bag' error naming the wrong
+    value's repr instead of what's actually wrong with the config."""
+    with pytest.raises(ConfigError, match="'topic' must be a non-empty string"):
+        parse_config({"fps": 30, "features": {"a": {"topic": bad}}})
