@@ -39,9 +39,18 @@ README.md for usage and ROADMAP.md for priorities.
 ```bash
 python -m pip install -e ".[dev]"
 ruff check . && ruff format --check . && python -m pytest -q
-pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install "lerobot[dataset]"
+pip install torch && pip install "lerobot[dataset]"
 python -m pytest -q -m lerobot
 ```
+
+Install plain `pip install torch` (no `--index-url`) before `lerobot[dataset]` -- current
+`torch` releases on PyPI already bundle CPU support, and pairing a `torch` build from the
+legacy dedicated `download.pytorch.org/whl/cpu` index with a `torchvision` wheel from plain
+PyPI is ABI-incompatible as of the releases current around 2026-12 (`pytest -m lerobot`
+fails with `RuntimeError: operator torchvision::nms does not exist`). `.github/workflows/
+ci.yml`'s `lerobot-compat` job still uses the old `--index-url` form and is broken because
+of it (see ROADMAP.md's "Needs the owner"); this can't be fixed from here since it's a
+workflow file, but don't copy that broken recipe into anything you write.
 
 ## Shipping
 
