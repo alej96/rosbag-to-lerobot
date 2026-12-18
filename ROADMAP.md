@@ -113,6 +113,32 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
 ## Needs the owner
 
 - Publish to PyPI. Announce on the LeRobot Discord or ROS Discourse once video ships.
+- **`ci.yml`'s `lerobot-compat` job has a broken install recipe, and it has silently
+  blocked merges for weeks.** `pip install torch --index-url
+  https://download.pytorch.org/whl/cpu` followed by `pip install "lerobot[dataset]"`
+  installs a `torch` build from the legacy dedicated CPU index together with a
+  `torchvision` wheel from plain PyPI, and as of the `torch`/`torchvision` releases
+  current around 2026-12, that combination is ABI-incompatible: `pytest -m lerobot`
+  fails in CI with `RuntimeError: operator torchvision::nms does not exist` (confirmed
+  by reading the actual GitHub Actions logs for e.g. run 49699351946, job
+  `ci / lerobot-compat`), even though the exact same `torch`/`torchvision` version
+  numbers install and pass fine locally via a plain `pip install torch` (no
+  `--index-url`) -- current `torch` on PyPI already bundles CPU support, so the
+  dedicated `/whl/cpu` index is both unnecessary and (now) the cause of the mismatch.
+  Because `auto-merge.yml`'s `merge` job only runs (and only then opens a PR) after the
+  `ci` job succeeds, a `lerobot-compat` failure means **no PR is ever opened** -- the
+  branch just sits on `origin` with a failed check and no visible trace in `gh pr list`.
+  At least 19 `claude/2026-11-06` through `claude/2026-12-16` branches hit exactly this
+  (several independently re-implementing the same real `topic:` type-validation fix
+  this session finally landed, each blocked the same way without knowing it, since nine
+  one-session-removed `git log`/`gh pr list` can't see a branch with no PR). This
+  session can't fix it directly (CLAUDE.md: never modify `.github/workflows/`), but the
+  fix is narrow: drop `--index-url https://download.pytorch.org/whl/cpu` from the
+  `lerobot-compat` job's `torch` install step (and the matching line in CLAUDE.md's
+  Commands section, update here too once changed) so `torch` and `torchvision` both
+  resolve from the same (default) index. Worth also considering a periodic job (or the
+  daily session checking `gh api repos/.../actions/runs?branch=...` for its own
+  previous pushes) to catch a silently-stuck branch like this sooner.
 
 ## Log
 
@@ -454,3 +480,24 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   was a concrete, silent violation of that same core invariant for a realistic class of
   configs (any non-integer fps), found while reading `writer.py`'s video path for
   anything the many recent image/video fixes hadn't already covered.
+- 2026-12-18: Fixed `config.parse_config`: a feature's `topic:` had no type check beyond
+  key presence, so a YAML typo giving it a list, number, mapping or blank value reached
+  `extract.py`'s `by_topic` dict keyed by `spec.topic` unvalidated -- an unhashable topic
+  (a list or mapping) crashed with a raw `TypeError: unhashable type` instead of a clear
+  `ConfigError`, and a hashable-but-wrong-type topic (an int, or blank) silently never
+  matched any real topic and surfaced only as a confusing "topic(s) not in bag" message.
+  `tests/test_config.py::test_feature_topic_as_a_non_string_raises_a_clear_error`
+  reproduces all five cases. While investigating why this exact fix (independently
+  rediscovered and correctly implemented by at least ten previous sessions, going back
+  to 2026-11-06) never once landed, found and wrote up the real cause under "Needs the
+  owner" below: `ci.yml`'s `lerobot-compat` job installs an incompatible `torch`/
+  `torchvision` pairing, so `pytest -m lerobot` has been failing in CI (not locally) for
+  every branch that reached it for weeks, and since the auto-merge workflow only opens a
+  PR after CI succeeds, every one of those branches silently never got a PR at all --
+  invisible to a session only checking `git log`/`gh pr list` on `main`. Picked over
+  "Stream extraction of a single huge bag" again (same reason as every prior session:
+  it needs `sync.py` to resample incrementally while a window's bounds are still being
+  discovered, risking the "never drop a frame"/"timestamp == frame_index / fps"
+  invariants on a branch that auto-merges with no review) because this was the single
+  most real, most-repeated, best-understood unfixed bug in the project, and the CI
+  finding explains a project-wide problem no roadmap item had ever named.
