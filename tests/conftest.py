@@ -39,6 +39,7 @@ class BagSpec:
     leader_start_s: float = 0.2  # leader starts late: exercises overlap trimming
     leader_gap: tuple[float, float] | None = None  # (start, end) seconds with no leader msgs
     shuffle_joints_every: int = 0  # publish follower joints in reversed order every N msgs
+    duplicate_joint_name: bool = False  # publish a repeated name (e.g. 2x "shoulder") instead
     jitter_s: float = 0.002
     seed: int = 0
     extra_topics: dict[str, float] = field(default_factory=dict)  # topic -> hz, std_msgs/Float64
@@ -76,6 +77,8 @@ def write_bag(path: Path, kind: str, spec: BagSpec) -> Path:
         pos = signal(t) + offset
         vel = velocity_signal(t)
         names = list(JOINTS)
+        if spec.duplicate_joint_name:
+            names = [JOINTS[0], JOINTS[0], JOINTS[1]]  # repeats JOINTS[0], drops JOINTS[2]
         if reverse:
             names, pos, vel = names[::-1], pos[::-1], vel[::-1]
         empty = np.array([], dtype=np.float64)
