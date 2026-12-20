@@ -434,6 +434,14 @@ def _canonical_order(
         return vec, names
     if sorted(names) != sorted(order):
         raise ExtractError(f"'{spec.key}': joint names changed from {order} to {names}")
+    if len(set(names)) != len(names):
+        # {n: i for i, n in enumerate(names)} keeps only a duplicate's last occurrence, so
+        # "index of this name" is ambiguous: a message whose names aren't already in the
+        # established order would have the same source element picked twice (and the
+        # other duplicate's value silently dropped) instead of being reordered correctly.
+        raise ExtractError(
+            f"'{spec.key}': names_from has a duplicate name in {names}, can't reorder safely"
+        )
     index = {n: i for i, n in enumerate(names)}
     return vec[[index[n] for n in order]], list(order)
 

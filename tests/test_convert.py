@@ -137,6 +137,19 @@ def test_joint_order_is_stable_when_publisher_reorders(make_bag, config_file, tm
     assert np.abs(state - signal(t)).max() < 0.02
 
 
+def test_duplicate_names_from_name_raises_instead_of_reordering_wrong(
+    make_bag, config_file, tmp_path
+):
+    """_canonical_order builds `{n: i for i, n in enumerate(names)}` to look up each
+    name's index; a duplicate name collapses to its last occurrence there, so once a
+    message's names differ in order from the one that established it (but share the
+    same duplicate), reordering would silently pick one source element twice and drop
+    the other instead of actually reordering -- it must raise instead."""
+    bag = make_bag(spec=BagSpec(duplicate_joint_name=True, shuffle_joints_every=3))
+    with pytest.raises(ExtractError, match="duplicate name"):
+        convert([bag], load_config(config_file), tmp_path / "ds")
+
+
 def test_joint_order_is_stable_with_multiple_fields_from_one_names_from(make_bag, tmp_path):
     """names_from's names describe one array (JointState.name); a feature combining
     several equally-long arrays off the same message ('fields: [position, velocity]')
