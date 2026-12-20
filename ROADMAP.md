@@ -529,3 +529,27 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   invariant, and because at least two dozen `claude/2026-11-*`/`claude/2026-12-*`
   branches on `origin` likely hold other genuine fixes stuck the same way -- worth a
   dedicated session to triage once the CI job itself is fixed (see "Needs the owner").
+- 2026-12-20: Fixed `extract._canonical_order`: a `names_from` feature whose per-message
+  name list contains a duplicate (e.g. a driver bug or misconfigured URDF publishing the
+  same joint name twice) made "index of this name" ambiguous. The reorder index,
+  `{n: i for i, n in enumerate(names)}`, keeps only a duplicate's last occurrence, so once
+  a later message's names differed in order from the one that established the canonical
+  order (while still sharing the same duplicate, so the existing "names changed" guard
+  didn't catch it), reordering silently picked one source element twice and dropped the
+  other -- wrong per-column data with no error, the same class of silent-corruption bug as
+  several previous sessions' config-validation fixes, but in the extraction path instead.
+  It now raises a clear `ExtractError` naming the duplicate instead.
+  `tests/test_convert.py::test_duplicate_names_from_name_raises_instead_of_reordering_wrong`
+  reproduces it with a new `BagSpec.duplicate_joint_name` (combined with the existing
+  `shuffle_joints_every`) -- fails on the old code with `DID NOT RAISE ExtractError`
+  (silently reordered wrong), passes now. Found while triaging the backlog of stuck
+  `claude/2026-11-*` branches noted above: `claude/2026-11-08-duplicate-joint-names` had
+  already implemented and tested this exact fix, but was based on an old `main` (predating
+  several later sessions' unrelated fixes also present in that diff) and never reached a
+  PR, so rather than merge its stale diff wholesale, this session re-verified the bug is
+  still live on today's `main` and reimplemented just this fix fresh, with a new test.
+  Picked over "Stream extraction of a single huge bag" again (now deferred eighteen
+  sessions running, for the same reason as every previous session) because this was a
+  concrete, already-proven-real silent-correctness bug recovered from the stuck-branch
+  backlog, lower-risk to ship than that item and more valuable than reimplementing a fix
+  already merged on `main`.
