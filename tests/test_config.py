@@ -25,6 +25,21 @@ def test_task_as_a_list_raises_a_clear_error_instead_of_corrupting_silently():
         parse_config({**BASE, "task": ["pick", "the", "cube"]})
 
 
+@pytest.mark.parametrize(
+    "key", ["timestamp", "frame_index", "episode_index", "index", "task_index"]
+)
+def test_feature_key_colliding_with_a_reserved_index_column_raises_a_clear_error(key):
+    """writer.write_dataset builds each frame's row as
+    ``{**{feature: values}, **{timestamp: ..., frame_index: ..., ...}}`` via
+    ``frame.update(timestamp=..., frame_index=..., episode_index=..., index=...,
+    task_index=...)``. A feature named e.g. 'index' or 'frame_index' used to pass
+    straight through config parsing, and that update() call would then silently
+    overwrite its real sensor data with the dataset's own bookkeeping column -- no
+    crash, no error, just garbled per-episode data for that feature."""
+    with pytest.raises(ConfigError, match=f"'{key}'.*reserved"):
+        parse_config({"fps": 30, "features": {key: {"topic": "/t"}}})
+
+
 def test_robot_type_as_a_mapping_raises_a_clear_error():
     """'robot_type:' given as a mapping (e.g. nested fields by mistake) used to pass
     through unvalidated straight into info.json and the Hub dataset card, instead of

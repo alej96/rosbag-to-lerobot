@@ -10,6 +10,12 @@ import yaml
 SYNC_METHODS = ("hold", "linear")
 TIME_SOURCES = ("header", "bag")
 FEATURE_TYPES = ("numeric", "image")
+# Mirrors writer.py's INDEX_FEATURES keys (not imported, to avoid a config/writer
+# import cycle): a feature using one of these names would have its column silently
+# overwritten by write_dataset's frame.update(timestamp=..., frame_index=..., ...).
+RESERVED_FEATURE_KEYS = frozenset(
+    {"timestamp", "frame_index", "episode_index", "index", "task_index"}
+)
 
 
 @dataclass
@@ -100,6 +106,11 @@ def parse_config(data: dict, base_dir: str | Path | None = None) -> Config:
 
     features = []
     for key, spec in raw_features.items():
+        if key in RESERVED_FEATURE_KEYS:
+            raise ConfigError(
+                f"feature '{key}': this name is reserved for the dataset's own index "
+                f"column (one of {sorted(RESERVED_FEATURE_KEYS)})"
+            )
         if not isinstance(spec, dict) or "topic" not in spec:
             raise ConfigError(f"feature '{key}' needs a 'topic'")
         if not isinstance(spec["topic"], str) or not spec["topic"]:
