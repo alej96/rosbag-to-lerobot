@@ -553,3 +553,37 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   concrete, already-proven-real silent-correctness bug recovered from the stuck-branch
   backlog, lower-risk to ship than that item and more valuable than reimplementing a fix
   already merged on `main`.
+- 2026-12-21: Fixed `config.parse_config`: a feature named `timestamp`, `frame_index`,
+  `episode_index`, `index` or `task_index` had no check against `writer.py`'s
+  `INDEX_FEATURES` reserved column names. `writer.write_dataset` builds each frame's row
+  as a dict keyed by feature name and then calls `frame.update(timestamp=...,
+  frame_index=..., episode_index=..., index=..., task_index=...)` to add the dataset's
+  own bookkeeping columns -- a feature using one of those exact names had its real data
+  silently overwritten by that `update()` call, with no crash and no error, the same
+  class of silent-corruption bug as several previous sessions' config-validation fixes.
+  `parse_config` now rejects any of those five names as a feature key up front.
+  `tests/test_config.py::test_feature_key_colliding_with_a_reserved_index_column_raises_a_clear_error`
+  reproduces all five (fail on the old code with `DID NOT RAISE ConfigError`, pass now).
+  Found while triaging the stuck-branch backlog again: `claude/2026-12-12-reserved-
+  feature-keys` had already implemented this exact fix, but was based on a `main` that
+  predated the fractional-fps video, duplicate-names-from and config-relative-path fixes
+  (and its diff partially reverted them), so rather than merge it wholesale this session
+  re-verified the bug is still live on today's `main` and reimplemented just this fix,
+  with a new test. Picked over "Stream extraction of a single huge bag" again (now
+  deferred nineteen sessions running, for the same reason as every previous session: it
+  needs `sync.py` to resample incrementally while a window's bounds are still being
+  discovered, which risks the "never drop a frame"/"timestamp == frame_index / fps"
+  invariants on a branch that auto-merges with no review) because this was another
+  concrete, already-proven-real silent-correctness bug recovered from the stuck-branch
+  backlog. Also checked the "Needs the owner" `lerobot-compat` CI item below while here:
+  `ci.yml` is unchanged (still pins `torch` from the dedicated CPU index before
+  installing `lerobot[dataset]`), but on today's run `pip install "lerobot[dataset]"`
+  itself resolved and reinstalled a mutually compatible `torch`/`torchvision` pair
+  (2.15.0/0.29.2, both from the default index) over the earlier pinned build, and
+  `pytest -m lerobot` passed cleanly both locally and in the actual GitHub Actions run
+  for the last several merges (`ci / lerobot-compat` succeeded on `2026-12-17` through
+  `2026-12-20` auto-merge runs, confirmed via `gh api .../actions/runs`). The ABI
+  mismatch the item describes may no longer reproduce with current package versions, but
+  the fragile install order is still real and could break again on a future release;
+  left the item as-is for a human to judge rather than resolve it from one session's
+  observation.
