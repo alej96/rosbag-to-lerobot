@@ -587,3 +587,38 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   the fragile install order is still real and could break again on a future release;
   left the item as-is for a human to judge rather than resolve it from one session's
   observation.
+- 2026-12-22: Fixed `config.parse_config`: a config key outside the known set at any of
+  three levels (top-level, `sync:`, or a feature spec) had no check at all, so a YAML
+  typo (e.g. `sync_method:` at the top level instead of the nested `sync: {method:
+  ...}`, or `methd:`/`syc:` missing a letter) passed straight through every lookup in
+  this file, which are all `.get(key, default)` calls -- the intended override silently
+  never applied and the default was used instead, with no indication anything was
+  misspelled. Added `_check_unknown_keys`, called against `_TOP_LEVEL_KEYS`,
+  `_SYNC_KEYS` and `_FEATURE_KEYS` respectively.
+  `tests/test_config.py::test_unknown_top_level_key_raises_a_clear_error` and two
+  sibling tests reproduce all three levels (each fails on the old code with
+  `DID NOT RAISE ConfigError` -- the typo silently accepted and the default used
+  instead -- and passes now with a clear error naming the bad key and the allowed set);
+  a fourth test confirms every documented key at every level still parses cleanly.
+  Found while triaging the backlog of `claude/2026-11-*`/`claude/2026-12-*` branches
+  stuck behind the `lerobot-compat` CI outage documented above (same backlog the last
+  two sessions pulled fixes from): `claude/2026-12-05-reject-unknown-config-keys` had
+  already implemented this exact fix, but was based on a `main` that predated the
+  reserved-feature-key, config-relative-path and duplicate-names-from fixes, so rather
+  than merge its stale diff this session re-verified the gap is still live on today's
+  `main` and reimplemented just this fix fresh, with new tests. The backlog still holds
+  several other real, apparently-never-shipped fixes worth a dedicated look: at least
+  three separate branches (`2026-11-10`, `2026-11-11`, several more through
+  `2026-12-16`) target a Hub dataset-card stale-frame count/double-counting bug,
+  `2026-11-27`'s `narrow-append-hub-upload` would stop a Hub re-push after `--append`
+  from re-uploading the whole dataset (the "Push to the Hub" item's own follow-up,
+  never done), and `2026-11-09`'s `reject-unloadable-long-video-episode` sounds like a
+  real correctness gap in the video path. None were picked today since this session's
+  one slot went to the smaller, fully-isolated, already-reproduced config fix instead;
+  worth prioritizing the Hub/append cluster next, since three independent branches
+  converging on the same bug is a strong signal it's real. "Stream extraction of a
+  single huge bag" (top of "Next up") is deferred a twentieth session running, for the
+  same reason as every previous session: it needs `sync.py` to resample incrementally
+  while a window's bounds are still being discovered, which risks the "never drop a
+  frame"/"timestamp == frame_index / fps" invariants on a branch that auto-merges with
+  no review.
