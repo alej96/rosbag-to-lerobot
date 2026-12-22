@@ -223,3 +223,52 @@ def test_parse_config_without_base_dir_leaves_paths_as_given():
     assert cfg.split_csv == "episodes.csv"
     with pytest.raises(ConfigError, match="msg_dir 'custom_msgs' is not a directory"):
         parse_config({**BASE, "msg_dir": "custom_msgs"})
+
+
+def test_unknown_top_level_key_raises_a_clear_error():
+    """A top-level config key outside the known set (e.g. 'sync_method' instead of the
+    nested 'sync: {method: ...}') used to pass straight through: every lookup here is
+    ``data.get(...)`` with a default, so the intended override silently never applied
+    and the default was used instead, with no indication of the typo."""
+    with pytest.raises(ConfigError, match="unknown key.*sync_method"):
+        parse_config({**BASE, "sync_method": "linear"})
+
+
+def test_unknown_sync_key_raises_a_clear_error():
+    """Same silent-typo gap one level down: 'sync: {methd: linear}' (missing an 'o')
+    used to leave 'method' at its 'hold' default with no error, since 'sync.get("method",
+    "hold")' never notices the key it was actually given doesn't exist."""
+    with pytest.raises(ConfigError, match="unknown key.*methd"):
+        parse_config({**BASE, "sync": {"methd": "linear"}})
+
+
+def test_unknown_feature_key_raises_a_clear_error():
+    """Same gap inside a feature spec: 'syc: linear' (missing an 'n') used to leave the
+    feature on the global default sync method with no error."""
+    with pytest.raises(ConfigError, match="unknown key.*syc"):
+        parse_config({"fps": 30, "features": {"a": {"topic": "/t", "syc": "linear"}}})
+
+
+def test_known_keys_at_every_level_are_unaffected():
+    """A config using every documented key at each level (top-level, sync, feature)
+    must still parse without error."""
+    cfg = parse_config(
+        {
+            "fps": 30,
+            "task": "pick",
+            "robot_type": "so101",
+            "time_source": "bag",
+            "sync": {"method": "linear", "max_staleness_s": 0.1, "trim_to_overlap": False},
+            "features": {
+                "a": {
+                    "topic": "/t",
+                    "type": "numeric",
+                    "fields": ["position"],
+                    "names_from": "name",
+                    "sync": "hold",
+                    "max_staleness_s": 0.2,
+                }
+            },
+        }
+    )
+    assert cfg.sync == "linear"

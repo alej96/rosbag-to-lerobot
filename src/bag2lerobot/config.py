@@ -16,6 +16,24 @@ FEATURE_TYPES = ("numeric", "image")
 RESERVED_FEATURE_KEYS = frozenset(
     {"timestamp", "frame_index", "episode_index", "index", "task_index"}
 )
+_TOP_LEVEL_KEYS = frozenset(
+    {
+        "fps",
+        "features",
+        "task",
+        "robot_type",
+        "sync",
+        "time_source",
+        "split_on",
+        "split_idle_gap_s",
+        "split_csv",
+        "msg_dir",
+    }
+)
+_SYNC_KEYS = frozenset({"method", "max_staleness_s", "trim_to_overlap"})
+_FEATURE_KEYS = frozenset(
+    {"topic", "type", "field", "fields", "names_from", "names", "sync", "max_staleness_s"}
+)
 
 
 @dataclass
@@ -66,6 +84,21 @@ def _as_float(value, what: str) -> float:
         raise ConfigError(f"{what} must be a number, got {value!r}") from None
 
 
+def _check_unknown_keys(data: dict, allowed: frozenset[str], what: str) -> None:
+    """Reject a key outside ``allowed`` with a clear error instead of silently ignoring
+    it. A YAML typo (e.g. 'sync_method' at the top level instead of the nested
+    'sync: {method: ...}', or 'methd' instead of 'method' under 'sync:') otherwise
+    passes straight through every dict-based lookup here, which all use ``.get()`` with
+    a default -- the intended override silently never applies and the default is used
+    instead, with no indication anything was misspelled."""
+    unknown = sorted(set(data) - allowed)
+    if unknown:
+        raise ConfigError(
+            f"{what}: unknown key(s) {', '.join(unknown)} (expected one of "
+            f"{', '.join(sorted(allowed))})"
+        )
+
+
 def load_config(path: str | Path) -> Config:
     data = yaml.safe_load(Path(path).read_text()) or {}
     return parse_config(data, base_dir=Path(path).resolve().parent)
@@ -93,6 +126,7 @@ def parse_config(data: dict, base_dir: str | Path | None = None) -> Config:
             "config must be a YAML mapping with top-level keys like 'fps' and 'features', "
             f"got {type(data).__name__}"
         )
+    _check_unknown_keys(data, _TOP_LEVEL_KEYS, "config")
     if "fps" not in data:
         raise ConfigError("config needs 'fps' (the output frame rate)")
     raw_features = data.get("features") or {}
@@ -113,6 +147,7 @@ def parse_config(data: dict, base_dir: str | Path | None = None) -> Config:
             )
         if not isinstance(spec, dict) or "topic" not in spec:
             raise ConfigError(f"feature '{key}' needs a 'topic'")
+        _check_unknown_keys(spec, _FEATURE_KEYS, f"feature '{key}'")
         if not isinstance(spec["topic"], str) or not spec["topic"]:
             raise ConfigError(
                 f"feature '{key}': 'topic' must be a non-empty string, got {spec['topic']!r}"
@@ -186,6 +221,7 @@ def parse_config(data: dict, base_dir: str | Path | None = None) -> Config:
     sync = data.get("sync", {}) or {}
     if not isinstance(sync, dict):
         raise ConfigError(f"'sync' must be a mapping, got {type(sync).__name__}")
+    _check_unknown_keys(sync, _SYNC_KEYS, "'sync'")
     split_on = data.get("split_on")
     if split_on is not None and not isinstance(split_on, str):
         raise ConfigError("'split_on' must be a topic name (string)")
