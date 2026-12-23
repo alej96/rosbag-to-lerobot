@@ -622,3 +622,27 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   while a window's bounds are still being discovered, which risks the "never drop a
   frame"/"timestamp == frame_index / fps" invariants on a branch that auto-merges with
   no review.
+- 2026-12-23: Fixed `hub.dataset_card`: its "stale frames" column summed every stream's
+  `stale_frames` for an episode, instead of using `SyncResult.stale_frames` (the max
+  across streams) the rest of the project already treats as the per-episode count --
+  `cli.py`'s own `--strict`/printed report is per-stream, never summed. Any config with
+  more than one feature stale over the same window (e.g. position and velocity both
+  read from one gapped joint topic, or just two features that both go stale during the
+  same dropout) had its card double- (or N-times-) count that one real gap, and the
+  reported number could exceed the episode's own total frame count in the very next
+  column -- exactly the review-without-reconverting signal the card exists to give a
+  reader before they trust the dataset. `dataset_card` now reads `r.sync.stale_frames`
+  instead. `tests/test_hub.py::
+  test_dataset_card_stale_frames_not_double_counted_across_streams` reproduces it with
+  two features sharing one gapped topic (fails on the old code with the card reporting
+  2x the real stale count -- 44 instead of 22 -- and passes now). This was the Hub
+  dataset-card stale-frame bug flagged yesterday as the strongest signal in the stuck-
+  branch backlog (at least three independent `claude/2026-11-*`/`2026-12-*` branches had
+  converged on it); rather than merge any of those stale diffs, this session re-verified
+  the bug is still live on today's `main` and reimplemented just this fix, with a new
+  test. The backlog's other two flagged items remain open: `--append` + `--push-to-hub`
+  still re-uploads the whole dataset instead of only new/changed files, and the
+  "corrupt/truncated video" item's claim (a long episode that fails to load) needs its
+  own verification before trusting any of those branches' diffs. Picked over "Stream
+  extraction of a single huge bag" again (now deferred twenty-one sessions running, for
+  the same reason as every previous session).
