@@ -11,6 +11,7 @@ from bag2lerobot.cli import main
 from bag2lerobot.config import load_config
 from bag2lerobot.convert import convert
 from bag2lerobot.hub import HubError, dataset_card, push_to_hub
+from tests.conftest import BagSpec
 
 
 def test_push_to_hub_without_extra_raises_clear_error(tmp_path, monkeypatch):
@@ -56,6 +57,52 @@ def test_dataset_card_summarizes_bags_config_and_sync(make_bag, config_file, tmp
     assert "observation.images" not in card  # no image feature in this config
     assert "timestamp" not in card  # index/bookkeeping column, not a user feature
     assert str(info["total_episodes"]) in card
+
+
+def test_dataset_card_stale_frames_not_double_counted_across_streams(make_bag, tmp_path):
+    # Two features (action, observation.leader_velocity) both read /leader/joint_states,
+    # so a gap in that one topic makes both streams stale over the exact same frames.
+    # The real number of stale frames in this episode is that one shared count, not
+    # twice it.
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        """
+fps: 30
+robot_type: so101_follower
+task: pick the cube
+features:
+  observation.state:
+    topic: /follower/joint_states
+    field: position
+    names_from: name
+  action:
+    topic: /leader/joint_states
+    field: position
+    names_from: name
+  observation.leader_velocity:
+    topic: /leader/joint_states
+    field: velocity
+    names_from: name
+"""
+    )
+    bag = make_bag(spec=BagSpec(leader_gap=(1.0, 2.0)), name="demo")
+    out = tmp_path / "ds"
+    cfg = load_config(config)
+    reports = convert([bag], cfg, out)
+    info = json.loads((out / "meta" / "info.json").read_text())
+
+    card = dataset_card("me/my-dataset", cfg, info, reports)
+
+    sync = reports[0].sync
+    action_stale = next(s for s in sync.streams if s.key == "action").stale_frames
+    velocity_stale = next(s for s in sync.streams if s.key == "observation.leader_velocity")
+    assert action_stale == velocity_stale.stale_frames  # same topic, same gap
+    assert action_stale > 0  # the gap actually produced stale frames
+
+    row = next(line for line in card.splitlines() if line.startswith("| demo"))
+    reported_stale = int(row.split("|")[4].strip())
+    assert reported_stale == action_stale  # not summed (2x) across the two streams
+    assert reported_stale <= sync.frames  # a per-episode count can never exceed its frames
 
 
 def test_cli_push_to_hub_writes_card_and_uploads(
