@@ -72,6 +72,7 @@ def convert(
     overwrite: bool = False,
     append: bool = False,
     max_data_file_mb: float = DEFAULT_DATA_FILES_SIZE_IN_MB,
+    written_paths: list[str] | None = None,
 ) -> list[ConversionReport]:
     """Convert each bag into one or more episodes of a LeRobot dataset at ``out``.
 
@@ -93,6 +94,11 @@ def convert(
     peak memory scales with the largest single bag, not with the sum of all of them. A
     fresh (non-append) conversion that fails partway removes the partial dataset it
     created, so a failure never leaves ``out`` holding only some of the bags.
+
+    When ``written_paths`` is given a list, it's extended with every file this call
+    created or rewrote (paths relative to ``out``); see ``write_dataset`` for exactly
+    which ones. A caller re-pushing ``out`` to a remote after ``--append`` can use this
+    to upload only what changed instead of the whole dataset.
     """
     if overwrite and append:
         raise ValueError("--overwrite and --append can't be used together")
@@ -135,6 +141,7 @@ def convert(
             cfg.robot_type,
             append=append,
             max_data_file_mb=max_data_file_mb,
+            written_paths=written_paths,
         )
     except Exception:
         if created and out.exists():

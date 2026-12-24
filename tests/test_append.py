@@ -220,6 +220,58 @@ def test_append_video_feature_adds_new_file(make_bag, tmp_path):
     assert eps.loc[1, "videos/observation.images.cam/from_timestamp"] == 0.0  # new file's own clock
 
 
+def test_written_paths_lists_only_files_this_call_touched(make_bag, config_file, tmp_path):
+    """convert()'s written_paths must list exactly the files a given call created or
+    rewrote, so a caller (e.g. a Hub re-push after --append) can upload only those
+    instead of the whole dataset -- not every file under out, and not the files from an
+    earlier, unrelated call."""
+    out = tmp_path / "ds"
+    first_paths: list[str] = []
+    convert([make_bag(name="a")], load_config(config_file), out, written_paths=first_paths)
+    # A fresh conversion creates file-000 of everything; nothing pre-existing to omit.
+    assert "data/chunk-000/file-000.parquet" in first_paths
+    assert "meta/info.json" in first_paths
+    assert "meta/stats.json" in first_paths
+    assert "meta/tasks.parquet" in first_paths
+    assert "meta/episodes/chunk-000/file-000.parquet" in first_paths
+
+    second_paths: list[str] = []
+    convert(
+        [make_bag(name="b", spec=BagSpec(seed=2))],
+        load_config(config_file),
+        out,
+        append=True,
+        written_paths=second_paths,
+    )
+    # The append's own new files are listed...
+    assert "data/chunk-000/file-001.parquet" in second_paths
+    assert "meta/episodes/chunk-000/file-001.parquet" in second_paths
+    assert "meta/info.json" in second_paths  # rewritten in place every call
+    assert "meta/stats.json" in second_paths
+    assert "meta/tasks.parquet" in second_paths
+    # ...but the first call's untouched data/episodes files are not re-listed.
+    assert "data/chunk-000/file-000.parquet" not in second_paths
+    assert "meta/episodes/chunk-000/file-000.parquet" not in second_paths
+    # Every path named must actually exist under out.
+    for rel in second_paths:
+        assert (out / rel).exists(), rel
+
+
+def test_written_paths_includes_new_video_file_on_append(make_bag, tmp_path):
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(IMAGE_CONFIG)
+    out = tmp_path / "ds"
+    bag_a = make_bag(spec=BagSpec(seconds=1.0, camera_hz=10, seed=1), name="a")
+    bag_b = make_bag(spec=BagSpec(seconds=1.0, camera_hz=10, seed=2), name="b")
+    convert([bag_a], load_config(cfg_path), out)
+
+    second_paths: list[str] = []
+    convert([bag_b], load_config(cfg_path), out, append=True, written_paths=second_paths)
+
+    assert "videos/observation.images.cam/chunk-000/file-001.mp4" in second_paths
+    assert "videos/observation.images.cam/chunk-000/file-000.mp4" not in second_paths
+
+
 def test_append_rejects_image_resolution_mismatch(make_bag, tmp_path):
     cfg_path = tmp_path / "cfg.yaml"
     cfg_path.write_text(IMAGE_CONFIG)

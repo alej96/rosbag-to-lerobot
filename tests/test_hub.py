@@ -27,8 +27,8 @@ def test_push_to_hub_creates_repo_and_uploads(tmp_path, monkeypatch):
         def create_repo(self, repo_id, repo_type, private, exist_ok):
             calls["create_repo"] = (repo_id, repo_type, private, exist_ok)
 
-        def upload_folder(self, repo_id, repo_type, folder_path):
-            calls["upload_folder"] = (repo_id, repo_type, folder_path)
+        def upload_folder(self, repo_id, repo_type, folder_path, allow_patterns=None):
+            calls["upload_folder"] = (repo_id, repo_type, folder_path, allow_patterns)
 
     fake_module = type(sys)("huggingface_hub")
     fake_module.HfApi = FakeApi
@@ -38,7 +38,28 @@ def test_push_to_hub_creates_repo_and_uploads(tmp_path, monkeypatch):
 
     assert url == "https://huggingface.co/datasets/me/my-dataset"
     assert calls["create_repo"] == ("me/my-dataset", "dataset", True, True)
-    assert calls["upload_folder"] == ("me/my-dataset", "dataset", str(tmp_path))
+    assert calls["upload_folder"] == ("me/my-dataset", "dataset", str(tmp_path), None)
+
+
+def test_push_to_hub_passes_allow_patterns_through(tmp_path, monkeypatch):
+    calls = {}
+
+    class FakeApi:
+        def create_repo(self, repo_id, repo_type, private, exist_ok):
+            pass
+
+        def upload_folder(self, repo_id, repo_type, folder_path, allow_patterns=None):
+            calls["allow_patterns"] = allow_patterns
+
+    fake_module = type(sys)("huggingface_hub")
+    fake_module.HfApi = FakeApi
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_module)
+
+    push_to_hub(
+        tmp_path, "me/my-dataset", allow_patterns=["data/chunk-000/file-001.parquet", "README.md"]
+    )
+
+    assert calls["allow_patterns"] == ["data/chunk-000/file-001.parquet", "README.md"]
 
 
 def test_dataset_card_summarizes_bags_config_and_sync(make_bag, config_file, tmp_path):
@@ -110,8 +131,8 @@ def test_cli_push_to_hub_writes_card_and_uploads(
 ):
     calls = []
 
-    def fake_push(out, repo_id, private=False):
-        calls.append((out, repo_id, private))
+    def fake_push(out, repo_id, private=False, allow_patterns=None):
+        calls.append((out, repo_id, private, allow_patterns))
         return f"https://huggingface.co/datasets/{repo_id}"
 
     monkeypatch.setattr("bag2lerobot.cli.push_to_hub", fake_push)
@@ -133,7 +154,56 @@ def test_cli_push_to_hub_writes_card_and_uploads(
     )
 
     assert rc == 0
-    assert calls == [(out, "me/my-dataset", True)]
+    # A fresh (non-append) conversion still uploads everything: no allow_patterns.
+    assert calls == [(out, "me/my-dataset", True, None)]
     assert "pushed to https://huggingface.co/datasets/me/my-dataset" in capsys.readouterr().out
     assert (out / "README.md").exists()
     assert "me/my-dataset" in (out / "README.md").read_text()
+
+
+def test_cli_append_push_to_hub_uploads_only_new_files(
+    make_bag, config_file, tmp_path, monkeypatch
+):
+    """--push-to-hub after --append must not re-upload data/episodes/video files the
+    append didn't touch: only the new file(s) it actually wrote, plus the dataset card
+    which is always rewritten."""
+    calls = []
+
+    def fake_push(out, repo_id, private=False, allow_patterns=None):
+        calls.append(allow_patterns)
+        return f"https://huggingface.co/datasets/{repo_id}"
+
+    monkeypatch.setattr("bag2lerobot.cli.push_to_hub", fake_push)
+    out = tmp_path / "ds"
+    bag1 = make_bag(name="a")
+    bag2 = make_bag(name="b")
+
+    rc = main(["convert", str(bag1), "-c", str(config_file), "-o", str(out)])
+    assert rc == 0
+
+    rc = main(
+        [
+            "convert",
+            str(bag2),
+            "-c",
+            str(config_file),
+            "-o",
+            str(out),
+            "--append",
+            "--push-to-hub",
+            "me/my-dataset",
+        ]
+    )
+    assert rc == 0
+
+    assert len(calls) == 1
+    allow_patterns = calls[0]
+    assert allow_patterns is not None
+    assert "README.md" in allow_patterns
+    # The second convert call's own new data file must be included...
+    assert "data/chunk-000/file-001.parquet" in allow_patterns
+    # ...but the first call's file (untouched by the append) must not be re-uploaded.
+    assert "data/chunk-000/file-000.parquet" not in allow_patterns
+    # Every listed path must actually exist under the dataset (nothing bogus/stale).
+    for rel in allow_patterns:
+        assert (out / rel).exists(), rel
