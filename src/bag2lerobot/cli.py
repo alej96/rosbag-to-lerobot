@@ -160,6 +160,10 @@ def _convert(args) -> int:
     if args.append and args.overwrite:
         print("bag2lerobot: --append and --overwrite can't be used together", file=sys.stderr)
         return 2
+    # Only collected when it'll actually be used (narrowing a Hub re-push after
+    # --append): a fresh conversion already uploads the whole directory, which is
+    # already everything written_paths would list.
+    written_paths: list[str] | None = [] if (args.append and args.push_to_hub) else None
     reports = convert(
         args.bags,
         cfg,
@@ -167,6 +171,7 @@ def _convert(args) -> int:
         overwrite=args.overwrite,
         append=args.append,
         max_data_file_mb=args.max_data_file_mb,
+        written_paths=written_paths,
     )
     total = sum(r.sync.frames for r in reports)
     action = "appended" if args.append else "wrote"
@@ -196,7 +201,13 @@ def _convert(args) -> int:
         info = json.loads((Path(args.out) / "meta" / "info.json").read_text())
         card = dataset_card(args.push_to_hub, cfg, info, reports)
         (Path(args.out) / "README.md").write_text(card)
-        url = push_to_hub(Path(args.out), args.push_to_hub, private=args.private)
+        # written_paths is only populated for --append (see above); the dataset card
+        # is rewritten every push, so it's always included alongside whatever else
+        # this call actually touched.
+        allow_patterns = [*written_paths, "README.md"] if written_paths is not None else None
+        url = push_to_hub(
+            Path(args.out), args.push_to_hub, private=args.private, allow_patterns=allow_patterns
+        )
         print(f"pushed to {url}")
     return 0
 

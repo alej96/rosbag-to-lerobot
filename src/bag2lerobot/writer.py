@@ -54,6 +54,7 @@ def write_dataset(
     robot_type: str | None,
     append: bool = False,
     max_data_file_mb: float = DEFAULT_DATA_FILES_SIZE_IN_MB,
+    written_paths: list[str] | None = None,
 ) -> dict:
     """Write episodes as a LeRobot v3.0 dataset under ``out``. Returns info.json.
 
@@ -61,6 +62,14 @@ def write_dataset(
     the new episodes are added to it (new episode/frame indices continuing from the
     existing totals, new data file(s), a new per-key video file and merged tasks/stats)
     instead of replacing it. The existing dataset's fps and features must match.
+
+    When ``written_paths`` is given a list, every file this call creates or rewrites is
+    appended to it as a path relative to ``out`` (POSIX separators): the new data,
+    episodes and video file(s), plus ``meta/tasks.parquet``, ``meta/stats.json`` and
+    ``meta/info.json``, which are always rewritten in place. Every *other* file under
+    ``out`` (earlier data/episodes/video files, with ``append=True``) is left untouched,
+    so a caller that only needs to re-upload what changed -- e.g. a Hub re-push after
+    ``--append`` -- doesn't have to re-read ``out`` to find out what that was.
 
     The data parquet is split across multiple files, each kept under
     ``max_data_file_mb`` (an episode is never split across files, so a single episode
@@ -135,14 +144,19 @@ def write_dataset(
                 chunk[k] = chunk[k].astype(np.float32)
             else:
                 chunk[k] = chunk[k].map(lambda v: np.asarray(v, dtype=np.float32))
-        chunk.to_parquet(out / DATA_PATH.format(chunk_index=0, file_index=file_index), index=False)
+        data_path = out / DATA_PATH.format(chunk_index=0, file_index=file_index)
+        chunk.to_parquet(data_path, index=False)
+        if written_paths is not None:
+            written_paths.append(data_path.relative_to(out).as_posix())
         file_index += 1
         chunk_frames = []
         chunk_bytes = 0
 
-    video_containers, video_streams = _open_video_streams(
+    video_containers, video_streams, video_paths = _open_video_streams(
         out, image_keys, video_file_index, fps, image_shapes
     )
+    if written_paths is not None:
+        written_paths.extend(p.relative_to(out).as_posix() for p in video_paths.values())
 
     try:
         n_episodes = 0
@@ -227,17 +241,23 @@ def write_dataset(
             video_containers[key].mux(packet)
         video_containers[key].close()
 
-    pd.DataFrame(ep_rows).to_parquet(
-        out / "meta" / "episodes" / "chunk-000" / f"file-{episodes_file_index:03d}.parquet",
-        index=False,
+    episodes_path = (
+        out / "meta" / "episodes" / "chunk-000" / f"file-{episodes_file_index:03d}.parquet"
     )
+    pd.DataFrame(ep_rows).to_parquet(episodes_path, index=False)
     tasks = sorted(task_index, key=task_index.get)
+    tasks_path = out / "meta" / "tasks.parquet"
     pd.DataFrame(
         {"task_index": [task_index[t] for t in tasks]}, index=pd.Index(tasks, name="task")
-    ).to_parquet(out / "meta" / "tasks.parquet")
+    ).to_parquet(tasks_path)
     new_stats = running_stats or {}
     stats = _merge_stats(existing.stats, new_stats) if existing is not None else new_stats
-    (out / "meta" / "stats.json").write_text(json.dumps(stats, indent=2))
+    stats_path = out / "meta" / "stats.json"
+    stats_path.write_text(json.dumps(stats, indent=2))
+    if written_paths is not None:
+        written_paths.extend(
+            p.relative_to(out).as_posix() for p in (episodes_path, tasks_path, stats_path)
+        )
 
     names = first.sync.names
     features = {
@@ -289,7 +309,10 @@ def write_dataset(
         "video_path": VIDEO_PATH if image_keys else None,
         "features": features,
     }
-    (out / "meta" / "info.json").write_text(json.dumps(info, indent=4))
+    info_path = out / "meta" / "info.json"
+    info_path.write_text(json.dumps(info, indent=4))
+    if written_paths is not None:
+        written_paths.append(info_path.relative_to(out).as_posix())
     return info
 
 
@@ -400,7 +423,7 @@ def _open_video_streams(
     arrive, instead of collecting every episode's decoded frames before writing any of
     them."""
     if not image_keys:
-        return {}, {}
+        return {}, {}, {}
     try:
         import av
     except ImportError as exc:
@@ -415,7 +438,7 @@ def _open_video_streams(
                 f"{VIDEO_CODEC} ({VIDEO_PIX_FMT}) needs both width and height even; crop or "
                 "pad the source images to an even size before converting"
             )
-    containers, streams = {}, {}
+    containers, streams, paths = {}, {}, {}
     for key in image_keys:
         path = out / VIDEO_PATH.format(
             video_key=key, chunk_index=0, file_index=video_file_index[key]
@@ -433,7 +456,8 @@ def _open_video_streams(
         stream.pix_fmt = VIDEO_PIX_FMT
         containers[key] = container
         streams[key] = stream
-    return containers, streams
+        paths[key] = path
+    return containers, streams, paths
 
 
 def _encode_frames(container, stream, frames: list[np.ndarray]) -> None:

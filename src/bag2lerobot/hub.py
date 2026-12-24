@@ -54,8 +54,16 @@ def dataset_card(repo_id: str, cfg: Config, info: dict, reports: list[Conversion
     return "\n".join(lines)
 
 
-def push_to_hub(out: Path, repo_id: str, private: bool = False) -> str:
+def push_to_hub(
+    out: Path, repo_id: str, private: bool = False, allow_patterns: list[str] | None = None
+) -> str:
     """Create (or update) a Hub dataset repo and upload ``out``'s contents to it.
+
+    ``allow_patterns``, when given, is passed straight through to
+    ``HfApi.upload_folder``: only files under ``out`` matching one of these relative
+    paths are uploaded, instead of re-uploading the whole dataset. Used after
+    ``--append`` to upload only the new/changed files ``convert``'s ``written_paths``
+    collected, since every earlier data/episodes/video file is untouched by an append.
 
     Returns the dataset's URL on the Hub.
     """
@@ -67,5 +75,7 @@ def push_to_hub(out: Path, repo_id: str, private: bool = False) -> str:
         ) from exc
     api = HfApi()
     api.create_repo(repo_id, repo_type="dataset", private=private, exist_ok=True)
-    api.upload_folder(repo_id=repo_id, repo_type="dataset", folder_path=str(out))
+    api.upload_folder(
+        repo_id=repo_id, repo_type="dataset", folder_path=str(out), allow_patterns=allow_patterns
+    )
     return f"https://huggingface.co/datasets/{repo_id}"
