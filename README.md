@@ -41,7 +41,8 @@ one small YAML file.
   (e.g. a gripper command on `std_msgs/Float64`) as `action.<name>`/
   `observation.state.<name>` candidates, using the same name hints as joints
 - `--push-to-hub user/name` uploads the dataset to the Hugging Face Hub and writes a
-  dataset card (source bags, sync quality, features); needs the `hub` extra
+  dataset card (source bags, sync quality, features); needs the `hub` extra. After
+  `--append`, re-pushing uploads only the new/changed files instead of the whole dataset
 - `msg_dir` registers custom message types from `.msg` files for bags that use types
   `rosbags` doesn't ship and that aren't embedded in the bag itself
 - Output is checked in CI by loading it with the real `lerobot` `LeRobotDataset`
@@ -151,7 +152,10 @@ names -- whether from `names_from` or an explicit `names:` list) as the dataset 
 at `-o`; `--append` checks this and fails with a clear error otherwise. Episode and
 frame indices continue from the existing dataset, new data/video files are added
 alongside the old ones, and `meta/stats.json` is recomputed over the combined dataset.
-`--append` and `--overwrite` can't be used together.
+`--append` and `--overwrite` can't be used together. Combined with `--push-to-hub`,
+only the new/changed files (the new data, episodes and video file(s), plus the always-
+rewritten `meta/info.json`, `meta/stats.json`, `meta/tasks.parquet` and dataset card) are
+uploaded, instead of re-uploading every earlier episode's files again.
 
 ### Large conversions
 

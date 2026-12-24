@@ -26,9 +26,9 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
       becomes an `action.<name>`/`observation.state.<name>` candidate, picked by the
       same leader/follower-style name hints as joints.
 - [x] **Push to the Hub.** `--push-to-hub user/name` uploads with `huggingface_hub` and
-      writes a dataset card (source bags, sync stats, config used). Follow-up: once
-      `--append` lands, re-push should update the card and only upload new/changed files
-      instead of re-uploading the whole dataset.
+      writes a dataset card (source bags, sync stats, config used). Follow-up (shipped
+      2026-12-24): once `--append` lands, re-push should update the card and only upload
+      new/changed files instead of re-uploading the whole dataset.
 - [x] **Per-feature resampling policies.** Per-feature `sync` override (e.g. hold for
       gripper commands, linear for joint positions) and `max_staleness_s`.
 - [x] **Chunk data files by size.** The writer now splits the data parquet across
@@ -646,3 +646,34 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   own verification before trusting any of those branches' diffs. Picked over "Stream
   extraction of a single huge bag" again (now deferred twenty-one sessions running, for
   the same reason as every previous session).
+- 2026-12-24: Fixed `--push-to-hub` after `--append`: it called `HfApi.upload_folder` on
+  the whole dataset directory every time, re-uploading every earlier episode's data,
+  episodes and video file(s) again on every re-push, not just the new ones `--append`
+  actually added -- for a dataset with many prior episodes, appending one small bag and
+  re-pushing could mean re-uploading gigabytes of unchanged video/data just to add a few
+  new files and refresh three small metadata files. `write_dataset` now accepts an
+  optional `written_paths` list it appends every file it creates or rewrites to (the new
+  data/episodes/video file(s), plus `meta/info.json`/`stats.json`/`tasks.parquet`, always
+  rewritten in place); `convert` passes it through, and `cli._convert` collects it only
+  for `--append` + `--push-to-hub` and passes it (plus the always-regenerated dataset
+  card) as `push_to_hub`'s new `allow_patterns` to `HfApi.upload_folder`, which then only
+  reads and uploads those files. A fresh (non-append) conversion is unaffected --
+  `allow_patterns` stays `None` and the whole directory uploads as before, since there's
+  nothing pre-existing to skip. `tests/test_append.py::
+  test_written_paths_lists_only_files_this_call_touched` and
+  `::test_written_paths_includes_new_video_file_on_append` check `written_paths` directly
+  (including that it never lists an untouched earlier file); `tests/test_hub.py::
+  test_cli_append_push_to_hub_uploads_only_new_files` checks the same end-to-end through
+  `main()`, asserting the first call's file is excluded and the second call's file and
+  the dataset card are included; all three fail without the fix (uploading/listing
+  everything, or `allow_patterns` always `None`) and pass now. This was the first of the
+  two backlog items flagged yesterday as the Hub/append cluster's remaining open work;
+  the second (the "corrupt/truncated video" item's claim about a long episode failing to
+  load) still needs its own verification before trusting any stuck branch's diff, and is
+  left as a follow-up. Picked over "Stream extraction of a single huge bag" again (now
+  deferred twenty-two sessions running, for the same reason as every previous session: it
+  needs `sync.py` to resample incrementally while a window's bounds are still being
+  discovered, which risks the "never drop a frame"/"timestamp == frame_index / fps"
+  invariants on a branch that auto-merges with no review) because this was a concrete,
+  already-flagged real gap (redundant multi-gigabyte re-uploads on every `--append` +
+  `--push-to-hub` re-push) with an isolated, well-scoped fix.
