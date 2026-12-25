@@ -677,3 +677,39 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   invariants on a branch that auto-merges with no review) because this was a concrete,
   already-flagged real gap (redundant multi-gigabyte re-uploads on every `--append` +
   `--push-to-hub` re-push) with an isolated, well-scoped fix.
+- 2026-12-25: Fixed `writer.write_dataset`: an episode long enough that LeRobot's
+  fixed-float32 `timestamp` column (`DEFAULT_FEATURES` overrides whatever dtype a
+  dataset declares for it) rounds `frame_index / fps` more than `LeRobotDataset`'s
+  default `1e-4s` video-frame lookup tolerance away from the exact value (confirmed
+  against the installed `lerobot` package: `tolerance_s` defaults to `1e-4` in
+  `lerobot_dataset.py`, and `video_utils.FrameTimestampError` is exactly what
+  `decode_video_frames_pyav` raises past it) used to convert and write a video with no
+  error at all -- the episode's video then silently fails to load later with a
+  `FrameTimestampError` raised deep inside `LeRobotDataset.__getitem__`, far from
+  conversion time and with no hint the cause was episode length. Past roughly 40+
+  minutes of frames at 30fps (exact threshold depends on `fps`; confirmed numerically:
+  50_000 frames/~28min stays under tolerance, 80_000/~44min exceeds it), any image
+  feature's episode hits this. `write_dataset` now computes the actual float32 rounding
+  error for an episode's (frame count, fps) before encoding any of its video and raises
+  a clear `ValueError` naming the problem and pointing at `split_idle_gap_s`/`split_on`/
+  `split_csv`, instead of shipping a dataset whose video can't be loaded. A numeric-only
+  episode (no image feature) is unaffected, since nothing looks up a numeric frame by
+  timestamp. `tests/test_video.py::
+  test_long_episode_with_video_rejected_before_producing_unloadable_video` and
+  `::test_long_episode_without_video_is_not_rejected` construct a `SyncResult`/`Episode`
+  directly (100_000 frames at 30fps, a single placeholder image frame since the real
+  check runs before any frame is encoded) rather than a real multi-gigabyte bag; the
+  first fails on the old code with "DID NOT RAISE", both pass now. This was the second
+  of the two items flagged 2026-12-22 as worth checking from the stuck-branch backlog
+  (`claude/2026-11-09-reject-unloadable-long-video-episode` had already implemented and
+  tested this exact fix, but its branch predated many later sessions' fixes and was
+  never merged); rather than merge that stale diff, this session re-verified the claim
+  against the actually-installed `lerobot` package (torch/lerobot install succeeded this
+  session, so `pytest -m lerobot` ran directly instead of relying on CI) and
+  reimplemented just this fix fresh, with new tests. Picked over "Stream extraction of a
+  single huge bag" again (now deferred twenty-three sessions running, for the same
+  reason as every previous session: it needs `sync.py` to resample incrementally while a
+  window's bounds are still being discovered, which risks the "never drop a frame"/
+  "timestamp == frame_index / fps" invariants on a branch that auto-merges with no
+  review) because this closed out the last concretely-flagged item in the Hub/append/
+  video stuck-branch backlog with a real, independently-confirmed correctness bug.

@@ -25,7 +25,11 @@ one small YAML file.
   rejected with a clear error before encoding starts, rather than crashing inside ffmpeg.
   A truncated or corrupt frame (a dropped recording chunk, a driver bug) also raises a
   clear error naming the problem, instead of a raw `PIL.UnidentifiedImageError` or numpy
-  reshape crash.
+  reshape crash. A single episode long enough (roughly 40+ minutes, depending on `fps`)
+  that LeRobot's fixed float32 `timestamp` column would drift past its default video
+  frame-lookup tolerance is rejected before any video is encoded, instead of writing a
+  dataset whose video silently fails to load later with a `FrameTimestampError`; split
+  it with `split_idle_gap_s`/`split_on`/`split_csv` instead.
 - Splits one bag with many demos into multiple episodes: on a topic (`split_on`),
   automatically wherever every stream goes idle (`split_idle_gap_s`), or from a CSV of
   time ranges labeled by an external tool (`split_csv`, optionally with a per-episode
