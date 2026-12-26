@@ -28,7 +28,10 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
 - [x] **Push to the Hub.** `--push-to-hub user/name` uploads with `huggingface_hub` and
       writes a dataset card (source bags, sync stats, config used). Follow-up (shipped
       2026-12-24): once `--append` lands, re-push should update the card and only upload
-      new/changed files instead of re-uploading the whole dataset.
+      new/changed files instead of re-uploading the whole dataset. Follow-up (shipped
+      2026-12-26): the card's "Source bags" table itself only covered the latest
+      `--append` call's bags, not the dataset's full history -- fixed by persisting
+      per-episode provenance to `meta/source_log.json`.
 - [x] **Per-feature resampling policies.** Per-feature `sync` override (e.g. hold for
       gripper commands, linear for joint positions) and `max_staleness_s`.
 - [x] **Chunk data files by size.** The writer now splits the data parquet across
@@ -713,3 +716,33 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   "timestamp == frame_index / fps" invariants on a branch that auto-merges with no
   review) because this closed out the last concretely-flagged item in the Hub/append/
   video stuck-branch backlog with a real, independently-confirmed correctness bug.
+- 2026-12-26: Fixed `hub.dataset_card`: it built the "Source bags" table straight from
+  the `ConversionReport`s of whichever `convert()` call had just run, so pushing a
+  dataset again after `--append` produced a README whose table silently dropped every
+  bag converted in an earlier call -- `info.json`'s `total_episodes` still counted
+  those episodes, but the card no longer named the bag (or its sync quality) that
+  produced them, and the "episode" column it printed (a bare `enumerate()` index) no
+  longer even matched each bag's real `episode_index` once a second call's episodes
+  started at a nonzero offset. None of the LeRobot-schema files under `meta/` record
+  which bag produced which episode, so `convert()` now persists that provenance itself
+  to `meta/source_log.json` (bag name, segment, frames, stale frames, max gap),
+  merging onto the existing log on `--append` instead of overwriting it; `dataset_card`
+  reads this full history instead of the latest call's reports, and the new file is
+  added to `written_paths` so an `--append` + `--push-to-hub` re-push still uploads the
+  refreshed log. This file is bag2lerobot's own bookkeeping, not part of the LeRobot
+  v3.0 schema, so it can't affect `pytest -m lerobot` (verified: still passes, lerobot
+  installed directly this session so the real loader ran, not just CI).
+  `tests/test_hub.py::test_dataset_card_after_append_still_lists_earlier_bags`
+  reproduces it (fails on the old code with only the second call's bag in the card,
+  passes now with both). This was the Hub dataset-card append-history bug flagged
+  2026-11-22/2026-12-22 as part of the Hub/append stuck-branch backlog (at least three
+  independent `claude/2026-11-*`/`2026-12-*` branches had converged on it, same pattern
+  as the stale-frame-double-counting and whole-dataset-re-upload bugs fixed from that
+  same backlog on 2026-12-23/2026-12-24); rather than merge any of those stale diffs
+  (all predating `written_paths`/`allow_patterns`), this session re-verified the bug is
+  still live on today's `main` and reimplemented just this fix, with a new test. Picked
+  over "Stream extraction of a single huge bag" again (now deferred twenty-four
+  sessions running, for the same reason as every previous session: it needs `sync.py`
+  to resample incrementally while a window's bounds are still being discovered, which
+  risks the "never drop a frame"/"timestamp == frame_index / fps" invariants on a
+  branch that auto-merges with no review).
