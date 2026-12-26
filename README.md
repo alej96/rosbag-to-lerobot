@@ -158,8 +158,11 @@ frame indices continue from the existing dataset, new data/video files are added
 alongside the old ones, and `meta/stats.json` is recomputed over the combined dataset.
 `--append` and `--overwrite` can't be used together. Combined with `--push-to-hub`,
 only the new/changed files (the new data, episodes and video file(s), plus the always-
-rewritten `meta/info.json`, `meta/stats.json`, `meta/tasks.parquet` and dataset card) are
-uploaded, instead of re-uploading every earlier episode's files again.
+rewritten `meta/info.json`, `meta/stats.json`, `meta/tasks.parquet`, `meta/source_log.json`
+and dataset card) are uploaded, instead of re-uploading every earlier episode's files
+again. The dataset card's "Source bags" table always covers the dataset's full history
+(every bag converted so far, from `meta/source_log.json`), not just the bags the latest
+`--append` call added.
 
 ### Large conversions
 
