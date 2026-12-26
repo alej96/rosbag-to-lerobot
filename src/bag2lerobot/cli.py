@@ -199,7 +199,8 @@ def _convert(args) -> int:
         return 1
     if args.push_to_hub:
         info = json.loads((Path(args.out) / "meta" / "info.json").read_text())
-        card = dataset_card(args.push_to_hub, cfg, info, reports)
+        source_log = json.loads((Path(args.out) / "meta" / "source_log.json").read_text())
+        card = dataset_card(args.push_to_hub, cfg, info, source_log)
         (Path(args.out) / "README.md").write_text(card)
         # written_paths is only populated for --append (see above); the dataset card
         # is rewritten every push, so it's always included alongside whatever else

@@ -234,6 +234,7 @@ def test_written_paths_lists_only_files_this_call_touched(make_bag, config_file,
     assert "meta/stats.json" in first_paths
     assert "meta/tasks.parquet" in first_paths
     assert "meta/episodes/chunk-000/file-000.parquet" in first_paths
+    assert "meta/source_log.json" in first_paths
 
     second_paths: list[str] = []
     convert(
@@ -249,6 +250,7 @@ def test_written_paths_lists_only_files_this_call_touched(make_bag, config_file,
     assert "meta/info.json" in second_paths  # rewritten in place every call
     assert "meta/stats.json" in second_paths
     assert "meta/tasks.parquet" in second_paths
+    assert "meta/source_log.json" in second_paths  # merged with the first call's log
     # ...but the first call's untouched data/episodes files are not re-listed.
     assert "data/chunk-000/file-000.parquet" not in second_paths
     assert "meta/episodes/chunk-000/file-000.parquet" not in second_paths

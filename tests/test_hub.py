@@ -65,10 +65,11 @@ def test_push_to_hub_passes_allow_patterns_through(tmp_path, monkeypatch):
 def test_dataset_card_summarizes_bags_config_and_sync(make_bag, config_file, tmp_path):
     bag = make_bag(name="demo")
     out = tmp_path / "ds"
-    reports = convert([bag], load_config(config_file), out)
+    convert([bag], load_config(config_file), out)
     info = json.loads((out / "meta" / "info.json").read_text())
+    source_log = json.loads((out / "meta" / "source_log.json").read_text())
 
-    card = dataset_card("me/my-dataset", load_config(config_file), info, reports)
+    card = dataset_card("me/my-dataset", load_config(config_file), info, source_log)
 
     assert "me/my-dataset" in card
     assert "demo" in card  # source bag name
@@ -111,8 +112,9 @@ features:
     cfg = load_config(config)
     reports = convert([bag], cfg, out)
     info = json.loads((out / "meta" / "info.json").read_text())
+    source_log = json.loads((out / "meta" / "source_log.json").read_text())
 
-    card = dataset_card("me/my-dataset", cfg, info, reports)
+    card = dataset_card("me/my-dataset", cfg, info, source_log)
 
     sync = reports[0].sync
     action_stale = next(s for s in sync.streams if s.key == "action").stale_frames
@@ -204,6 +206,31 @@ def test_cli_append_push_to_hub_uploads_only_new_files(
     assert "data/chunk-000/file-001.parquet" in allow_patterns
     # ...but the first call's file (untouched by the append) must not be re-uploaded.
     assert "data/chunk-000/file-000.parquet" not in allow_patterns
+    # The source log is rewritten (merged) on every append, so it must be re-uploaded too.
+    assert "meta/source_log.json" in allow_patterns
     # Every listed path must actually exist under the dataset (nothing bogus/stale).
     for rel in allow_patterns:
         assert (out / rel).exists(), rel
+
+
+def test_dataset_card_after_append_still_lists_earlier_bags(make_bag, config_file, tmp_path):
+    """Pushing again after --append must not drop earlier bags from the card's
+    'Source bags' table: info.json's total_episodes still counts those episodes, so the
+    card should too, not just the bags the latest convert() call happened to touch."""
+    out = tmp_path / "ds"
+    bag1 = make_bag(name="a")
+    bag2 = make_bag(name="b")
+    cfg = load_config(config_file)
+
+    convert([bag1], cfg, out)
+    convert([bag2], cfg, out, append=True)
+
+    info = json.loads((out / "meta" / "info.json").read_text())
+    source_log = json.loads((out / "meta" / "source_log.json").read_text())
+    assert len(source_log) == 2  # one entry per episode across both calls
+
+    card = dataset_card("me/my-dataset", cfg, info, source_log)
+
+    assert "| a " in card  # first call's bag
+    assert "| b " in card  # second (appended) call's bag
+    assert str(info["total_episodes"]) in card

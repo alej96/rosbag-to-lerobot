@@ -147,7 +147,42 @@ def convert(
         if created and out.exists():
             shutil.rmtree(out)
         raise
+    _record_source_log(out, reports, append, written_paths)
     return reports
+
+
+def _record_source_log(
+    out: Path,
+    reports: list[ConversionReport],
+    append: bool,
+    written_paths: list[str] | None,
+) -> None:
+    """Persist per-episode provenance (source bag, frames, sync quality) to
+    ``meta/source_log.json``, merging onto the existing log when ``append=True``.
+
+    None of the LeRobot-schema files ``write_dataset`` produces record which bag
+    produced which episode, so without this, a Hub dataset card rebuilt after
+    ``--append`` could only ever describe the bags from the most recent ``convert``
+    call: re-pushing a grown dataset would silently drop every earlier episode's bag
+    from the card, even though those episodes are still in the dataset. This file is
+    bag2lerobot's own bookkeeping, not part of the LeRobot dataset format, so it can't
+    affect loading with the real ``LeRobotDataset``.
+    """
+    path = out / "meta" / "source_log.json"
+    existing = json.loads(path.read_text()) if append and path.exists() else []
+    new = [
+        {
+            "bag": r.bag.name,
+            "segment": r.segment,
+            "frames": r.sync.frames,
+            "stale_frames": r.sync.stale_frames,
+            "max_gap_s": max((s.max_gap_s for s in r.sync.streams), default=0.0),
+        }
+        for r in reports
+    ]
+    path.write_text(json.dumps(existing + new, indent=2))
+    if written_paths is not None:
+        written_paths.append(path.relative_to(out).as_posix())
 
 
 def _seed_joint_order(out: Path, cfg: Config) -> dict[str, list[str]]:
