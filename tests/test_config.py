@@ -152,6 +152,26 @@ def test_non_mapping_sync_raises_a_clear_error():
         parse_config({**BASE, "sync": ["hold"]})
 
 
+@pytest.mark.parametrize("bad", ["false", "true", "no", 0, 1])
+def test_sync_trim_to_overlap_as_a_non_bool_raises_a_clear_error(bad):
+    """'sync.trim_to_overlap' went straight into Python's bool(), not a type check, so
+    a YAML value that isn't a real boolean silently did the wrong thing instead of
+    raising. A quoted string is the realistic mistake: 'trim_to_overlap: "false"' is
+    valid YAML (a non-empty string, not the boolean False a user coming from another
+    config format might expect quoting to still produce), and bool("false") is True in
+    Python -- the exact opposite of what was written, with no error at all. An int
+    (0/1) is accepted by bool() without complaint too, even though it isn't the
+    documented true/false value."""
+    with pytest.raises(ConfigError, match="sync.trim_to_overlap must be true or false"):
+        parse_config({**BASE, "sync": {"trim_to_overlap": bad}})
+
+
+def test_sync_trim_to_overlap_as_a_real_bool_is_unaffected():
+    assert parse_config({**BASE, "sync": {"trim_to_overlap": False}}).trim_to_overlap is False
+    assert parse_config({**BASE, "sync": {"trim_to_overlap": True}}).trim_to_overlap is True
+    assert parse_config(BASE).trim_to_overlap is True
+
+
 @pytest.mark.parametrize("bad", [["/follower/joint_states"], 5, {"name": "/t"}, None, ""])
 def test_feature_topic_as_a_non_string_raises_a_clear_error(bad):
     """A feature's 'topic:' had no type check beyond key presence, so a YAML typo giving
