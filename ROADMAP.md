@@ -746,3 +746,32 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   to resample incrementally while a window's bounds are still being discovered, which
   risks the "never drop a frame"/"timestamp == frame_index / fps" invariants on a
   branch that auto-merges with no review).
+- 2026-12-27: Fixed `config.parse_config`: `sync.trim_to_overlap` went straight into
+  Python's `bool()` instead of a type check, so a YAML value that isn't a real boolean
+  silently did the wrong thing instead of raising. A quoted string is the realistic
+  mistake: `trim_to_overlap: "false"` is valid YAML (a non-empty string, not the
+  boolean `False` someone coming from another config format might expect quoting to
+  still produce), and `bool("false")` is `True` in Python -- the exact opposite of what
+  was written, flipping whether an episode is trimmed to the window where every stream
+  has data, with no error at all. `trim_to_overlap` now rejects anything that isn't a
+  real `bool` with a clear `ConfigError`, the same class of silent-coercion bug as
+  several previous sessions' config-validation fixes (`names`/`fields` as a scalar,
+  numeric fields as a list, `task`/`robot_type` as a non-string).
+  `tests/test_config.py::test_sync_trim_to_overlap_as_a_non_bool_raises_a_clear_error`
+  reproduces it with a quoted `"false"`/`"true"`/`"no"` and a bare `0`/`1` (each fails on
+  the old code with `DID NOT RAISE ConfigError` -- `"false"` silently became `True` --
+  and passes now); a sibling test confirms a real `True`/`False` and the default are
+  unaffected. Found while triaging the remaining stuck `claude/2026-11-*`/`2026-12-*`
+  branches for real, unmerged fixes (same backlog the last several sessions pulled
+  fixes from): `claude/2026-12-07-trim-to-overlap-validation` (and two earlier branches,
+  `2026-11-06` and `2026-11-16`, independently converging on the same bug) had already
+  implemented this exact fix, but each predated many later sessions' unrelated fixes, so
+  rather than merge any of those stale diffs this session re-verified the bug is still
+  live on today's `main` and reimplemented just this fix fresh, with a new test. Picked
+  over "Stream extraction of a single huge bag" again (now deferred twenty-five sessions
+  running, for the same reason as every previous session: it needs `sync.py` to resample
+  incrementally while a window's bounds are still being discovered, which risks the
+  "never drop a frame"/"timestamp == frame_index / fps" invariants on a branch that
+  auto-merges with no review) because this was another concrete, already-proven-real
+  silent-correctness bug recovered from the stuck-branch backlog, lower-risk to ship
+  than that item.
