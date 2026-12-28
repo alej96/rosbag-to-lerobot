@@ -775,3 +775,35 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   auto-merges with no review) because this was another concrete, already-proven-real
   silent-correctness bug recovered from the stuck-branch backlog, lower-risk to ship
   than that item.
+- 2026-12-28: Fixed `writer.write_dataset`: an `--append` call that fails partway (e.g.
+  one new bag's episode has a different image resolution or feature shape than an
+  earlier *new* bag's episode in the same call -- `_check_append_schema` only ever
+  compares the existing dataset against the first new episode, so it can't catch a
+  mismatch between two new episodes) left behind any data chunk file `flush_chunk()` had
+  already written to disk by size before the failure, with nothing in `info.json` or
+  `meta/episodes/*.parquet` ever pointing to it. This wasn't just wasted disk: a later,
+  valid `--append` call determines its own next file index by counting existing files
+  on disk (`_load_existing`), so it silently skipped past the orphan's index forever
+  instead of reusing it. A fresh (non-append) conversion already avoided this --
+  `convert` removes the whole partial `out` it created on failure -- but that cleanup
+  doesn't apply to `--append`, since the rest of the dataset must survive. `write_dataset`
+  now tracks every file it creates this call (flushed data chunks; a per-key video file,
+  though confirmed empirically never actually reaches disk without the final flush the
+  success path does, so this is moot for video in practice) and deletes them on failure,
+  leaving `out` exactly as it was before the failed call.
+  `tests/test_append.py::test_append_failing_partway_leaves_no_orphan_data_file`
+  reproduces it with three new bags in one `--append` (two matching the existing
+  dataset, a third with a different resolution) and a tiny `max_data_file_mb` to force
+  the first two's data to flush before the third fails: fails on the old code with an
+  orphan `file-001.parquet` left behind (and a later valid `--append` then skipping
+  straight to `file-002.parquet`), passes now (no orphan, the next `--append` reuses
+  `file-001.parquet`). Found while reading `convert.py`/`writer.py` for the invariants
+  "Stream extraction of a single huge bag" (still top of "Next up", deferred a
+  twenty-sixth session running for the same reason as every previous session: it needs
+  `sync.py` to resample incrementally while a window's bounds are still being
+  discovered, risking the "never drop a frame"/"timestamp == frame_index / fps"
+  invariants on a branch that auto-merges with no review) would also have to respect,
+  and noticing `convert`'s own docstring already flagged this asymmetry ("a fresh...
+  conversion... removes the partial dataset... so a failure never leaves `out` holding
+  only some of the bags", silently scoped to non-append) as a known, undocumented-as-a-
+  bug gap rather than a deliberate limitation.
