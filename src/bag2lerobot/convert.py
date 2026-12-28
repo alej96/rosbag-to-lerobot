@@ -93,7 +93,12 @@ def convert(
     collecting every bag's episodes (decoded video frames included) into one big list:
     peak memory scales with the largest single bag, not with the sum of all of them. A
     fresh (non-append) conversion that fails partway removes the partial dataset it
-    created, so a failure never leaves ``out`` holding only some of the bags.
+    created, so a failure never leaves ``out`` holding only some of the bags; an
+    ``--append`` that fails partway (e.g. one bag's episode doesn't match an earlier
+    one's shape in the same call -- ``write_dataset``'s own per-episode schema check only
+    ever compares the existing dataset against the first new episode) instead has
+    ``write_dataset`` delete just the new file(s) that one call had already flushed to
+    disk, leaving the dataset exactly as it was before the failed call.
 
     When ``written_paths`` is given a list, it's extended with every file this call
     created or rewrote (paths relative to ``out``); see ``write_dataset`` for exactly
