@@ -290,3 +290,57 @@ def test_append_rejects_image_resolution_mismatch(make_bag, tmp_path):
             out,
             append=True,
         )
+
+
+def test_append_failing_partway_leaves_no_orphan_data_file(make_bag, tmp_path):
+    """A mismatch between two *new* episodes in the same --append call (not caught by
+    _check_append_schema, which only compares the first new episode against the existing
+    dataset) is only detected mid-loop, after flush_chunk() may already have written an
+    earlier episode's data to a new chunk file. Before this fix, that file was left
+    behind with no episode/info.json ever pointing to it -- wasted disk, and a later
+    successful --append would skip its file-index number forever instead of reusing it."""
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(IMAGE_CONFIG)
+    out = tmp_path / "ds"
+    good = BagSpec(seconds=1.0, camera_hz=10, camera_size=(8, 6))
+    convert([make_bag(spec=good, name="a")], load_config(cfg_path), out)
+    data_dir = out / "data" / "chunk-000"
+    before = sorted(p.name for p in data_dir.iterdir())
+
+    with pytest.raises(ValueError, match="resolution"):
+        convert(
+            [
+                # "b" succeeds and (with max_data_file_mb forced tiny) flushes to a new
+                # chunk file while "c" is being processed, before "c" itself fails --
+                # _check_append_schema only ever compares the *first* new episode ("b")
+                # against the existing dataset, so it can't catch a mismatch between two
+                # new episodes in this same call.
+                make_bag(
+                    spec=BagSpec(seconds=1.0, camera_hz=10, camera_size=(8, 6), seed=2), name="b"
+                ),
+                make_bag(
+                    spec=BagSpec(seconds=1.0, camera_hz=10, camera_size=(8, 6), seed=3), name="c"
+                ),
+                make_bag(
+                    spec=BagSpec(seconds=1.0, camera_hz=10, camera_size=(4, 3), seed=4), name="d"
+                ),
+            ],
+            load_config(cfg_path),
+            out,
+            append=True,
+            max_data_file_mb=0.0005,
+        )
+    assert sorted(p.name for p in data_dir.iterdir()) == before
+    info = json.loads((out / "meta" / "info.json").read_text())
+    assert info["total_episodes"] == 1
+
+    # a later, valid --append reuses the file index the failed attempt would have
+    # skipped, instead of leaving a permanent gap.
+    convert(
+        [make_bag(spec=BagSpec(seconds=1.0, camera_hz=10, camera_size=(8, 6), seed=5), name="e")],
+        load_config(cfg_path),
+        out,
+        append=True,
+    )
+    assert (data_dir / "file-001.parquet").exists()
+    assert not (data_dir / "file-002.parquet").exists()

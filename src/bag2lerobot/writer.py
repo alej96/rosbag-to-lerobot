@@ -89,10 +89,13 @@ def write_dataset(
     (decoded video frames included) into a list: peak memory is bounded by one episode,
     not by how many episodes the caller passes in. A caller may still pass a plain
     list; only a generator actually benefits. If an episode partway through turns out
-    to have a mismatched feature or image resolution, the episodes before it have
-    already been written to ``out``; callers that need all-or-nothing writes should
-    remove a freshly-created ``out`` on failure themselves (``append=True`` already
-    only ever adds new files, so a failure there just leaves the earlier ones appended).
+    to have a mismatched feature or image resolution, this call deletes every file it
+    had already created for it (a data chunk already flushed by size, or a per-key video
+    file) before re-raising, so ``out`` is left exactly as it was before the call -- for
+    a fresh (``append=False``) call that's moot, since a caller that needs all-or-nothing
+    writes typically removes a freshly-created ``out`` wholesale on failure anyway
+    (``convert`` does); for ``append=True`` it's the only thing that does this, since
+    there's no earlier, known-good state to fall back to by deleting ``out`` itself.
     """
     episodes = iter(episodes)
     try:
@@ -141,6 +144,17 @@ def write_dataset(
     chunk_frames: list[pd.DataFrame] = []
     chunk_bytes = 0
     running_stats: dict | None = None
+    # Every file this call creates before it either finishes or fails partway (a data
+    # chunk flushed mid-loop by size, or a per-key video file opened up front). On a
+    # mid-loop failure (e.g. an episode whose shape doesn't match earlier ones in this
+    # same call) these are the only on-disk trace of the failed attempt, since
+    # meta/episodes, stats.json, tasks.parquet and info.json are only (re)written after
+    # the loop succeeds -- without deleting them, a fresh conversion's failure is cleaned
+    # up by the caller removing the whole (newly created) `out`, but an --append's isn't,
+    # leaving an orphan file that `info.json` never counted and that a later successful
+    # --append would then skip past (wasted disk, a silently gapped file-index sequence)
+    # instead of overwriting.
+    new_files: list[Path] = []
 
     def flush_chunk() -> None:
         nonlocal file_index, chunk_frames, chunk_bytes
@@ -154,6 +168,7 @@ def write_dataset(
                 chunk[k] = chunk[k].map(lambda v: np.asarray(v, dtype=np.float32))
         data_path = out / DATA_PATH.format(chunk_index=0, file_index=file_index)
         chunk.to_parquet(data_path, index=False)
+        new_files.append(data_path)
         if written_paths is not None:
             written_paths.append(data_path.relative_to(out).as_posix())
         file_index += 1
@@ -163,6 +178,7 @@ def write_dataset(
     video_containers, video_streams, video_paths = _open_video_streams(
         out, image_keys, video_file_index, fps, image_shapes
     )
+    new_files.extend(video_paths.values())
     if written_paths is not None:
         written_paths.extend(p.relative_to(out).as_posix() for p in video_paths.values())
 
@@ -255,6 +271,14 @@ def write_dataset(
     except Exception:
         for container in video_containers.values():
             container.close()
+        # A just-opened video file never actually reaches disk this way (the MP4 muxer
+        # buffers everything until a final, explicit flush, which the success path below
+        # does and this one deliberately doesn't -- confirmed empirically: closing a
+        # container after encoding frames but without that flush leaves no file at all),
+        # but a data chunk flush_chunk() already wrote to disk mid-loop is real and must
+        # be removed so a failed call leaves `out` exactly as it was before it ran.
+        for path in new_files:
+            path.unlink(missing_ok=True)
         raise
 
     flush_chunk()
