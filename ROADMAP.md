@@ -807,3 +807,37 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   conversion... removes the partial dataset... so a failure never leaves `out` holding
   only some of the bags", silently scoped to non-append) as a known, undocumented-as-a-
   bug gap rather than a deliberate limitation.
+- 2026-12-29: Fixed `extract._flatten`: a feature combining `names_from` (for stable
+  reordering of a driver that publishes joints in varying order) with an explicit
+  `names:` override (to relabel those columns, e.g. to model-specific joint names) had
+  its reorder silently skipped entirely -- the guard that calls `_canonical_order` only
+  fired when `spec.names is None`, so setting `names:` alongside `names_from:` didn't
+  just relabel the columns as the config's own docstring promises ("explicit names,
+  overrides names_from"), it disabled the reordering safety net `names_from` exists to
+  provide. For a driver that reorders joints between messages (the same real-world
+  pattern several earlier sessions' `names_from` fixes protect against), this meant the
+  feature's data silently drifted out of order under the (still-correct-looking)
+  explicit labels, with no error at all -- the same class of silent-corruption bug as
+  those earlier fixes, just re-opened by this specific combination. Fixed by reordering
+  whenever `names_from` produces a matching-length array regardless of whether `names:`
+  is also set, then applying `names:` only to the final column labels, same as before.
+  `tests/test_convert.py::
+  test_joint_order_is_stable_when_publisher_reorders_with_explicit_names` reproduces it
+  (fails on the old code with data visibly scrambled relative to the signal it should
+  match, passes now). Also fixed `docs/validated-bags.md`'s "Running it" recipe, found
+  while installing `lerobot` for this session's own `pytest -m lerobot` run: it still told
+  a reader to `pip install torch --index-url https://download.pytorch.org/whl/cpu`, the
+  exact recipe CLAUDE.md's Commands section already documents as ABI-incompatible with a
+  plain-PyPI `torchvision` (and which this session confirmed is also unreachable through
+  this project's own sandboxed network policy) -- README.md's own Development section had
+  already been corrected to plain `pip install torch`, but this doc was missed. Picked
+  over "Stream extraction of a single huge bag" again (now deferred twenty-seven sessions
+  running, for the same reason as every previous session: it needs `sync.py` to resample
+  incrementally while a window's bounds are still being discovered, which risks the
+  "never drop a frame"/"timestamp == frame_index / fps" invariants on a branch that
+  auto-merges with no review); the stuck-branch backlog that fed the last dozen or so
+  sessions' picks is now fully drained (every `claude/2026-11-*`/`2026-12-*` branch still
+  on `origin` targets a bug already fixed on `main` under a different implementation), so
+  this session found this one fresh by re-reading `extract.py`'s `_flatten`/
+  `_canonical_order` interaction for the one documented-but-untested config combination
+  (`names_from` + `names` together) no existing test exercised.
