@@ -39,10 +39,14 @@ between consecutive messages instead (see the Log in `ROADMAP.md`, 2026-10-25).
 
 ```bash
 python -m pip install -e ".[dev,video]"
-python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m pip install torch
 python -m pip install "lerobot[dataset]"
 python -m pytest -q -m network
 ```
+
+Install plain `torch` (no `--index-url`) -- see CLAUDE.md's Commands section for why
+pairing the legacy dedicated CPU index with a plain-PyPI `torchvision` wheel is
+ABI-incompatible as of the releases current around 2026-12.
 
 The first two real-bag tests only need `[video]`; the third (`test_real_bag_loads_in_lerobot`)
 also needs `lerobot` installed, same as the rest of the `lerobot`-marked suite.
