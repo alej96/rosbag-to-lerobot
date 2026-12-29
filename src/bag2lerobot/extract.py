@@ -410,8 +410,15 @@ def _flatten(
     for path in spec.fields or [""]:
         value = _get(msg, path) if path else msg
         vec, leaf_names = _numeric(value, path or spec.topic.strip("/"))
-        if raw_names is not None and spec.names is None and len(vec) == len(raw_names):
-            # reorder-safe: some drivers publish joints in varying order
+        if raw_names is not None and len(vec) == len(raw_names):
+            # reorder-safe: some drivers publish joints in varying order. This must run
+            # even when 'names' also overrides the column labels -- 'names' only renames
+            # the canonical order's output, it was never meant to disable establishing
+            # that order in the first place. Skipping the reorder whenever 'names' was
+            # also set left every names_from+names config silently unprotected against a
+            # reordering driver: data drifted out of the (now mislabeled, not just
+            # unlabeled) column order with no error, the same class of bug the duplicate-
+            # name and multi-field checks above already guard against.
             vec, leaf_names = _canonical_order(vec, raw_names, spec, joint_order)
         parts.append(vec)
         names.extend(leaf_names)

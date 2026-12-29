@@ -137,6 +137,36 @@ def test_joint_order_is_stable_when_publisher_reorders(make_bag, config_file, tm
     assert np.abs(state - signal(t)).max() < 0.02
 
 
+def test_joint_order_is_stable_when_publisher_reorders_with_explicit_names(make_bag, tmp_path):
+    """An explicit 'names:' list only documents that 'names_from's job is to rename the
+    canonical order's output columns, not to replace that order outright -- a feature can
+    combine both, e.g. to relabel joints while still relying on names_from to keep a
+    reordering driver's columns stable. ``_flatten`` used to skip the names_from reorder
+    entirely whenever 'names' was also set, so this combination was silently unprotected:
+    the explicit names only renamed the columns, they never reordered the data, so a
+    driver that reorders joints between messages (like 'shuffle_joints_every') corrupted
+    the feature's data with no error at all."""
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(
+        "fps: 30\n"
+        "features:\n"
+        "  observation.state:\n"
+        "    topic: /follower/joint_states\n"
+        "    field: position\n"
+        "    names_from: name\n"
+        "    names: [j0, j1, j2]\n"
+    )
+    bag = make_bag(spec=BagSpec(shuffle_joints_every=3))
+    out = tmp_path / "ds"
+    reports = convert([bag], load_config(cfg_path), out)
+    info, data, _ = _read(out)
+
+    assert info["features"]["observation.state"]["names"] == ["j0", "j1", "j2"]
+    state = np.stack(data["observation.state"])
+    t = reports[0].sync.t0 - 1_700_000_000.0 + data["timestamp"].to_numpy()
+    assert np.abs(state - signal(t)).max() < 0.02
+
+
 def test_duplicate_names_from_name_raises_instead_of_reordering_wrong(
     make_bag, config_file, tmp_path
 ):
