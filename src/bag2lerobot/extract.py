@@ -405,6 +405,11 @@ def _flatten(
     # one to the canonical order on its own, block by block, rather than reordering the
     # concatenated vector against one names list sized for a single field.
     raw_names = [str(n) for n in _get(msg, spec.names_from)] if spec.names_from else None
+    # with more than one field, the bare joint names alone ("shoulder") can't tell one
+    # field's column apart from another's -- prefix each with its field path ("position.
+    # shoulder" vs "velocity.shoulder") once there's more than one block to distinguish.
+    # A single field (the common case) keeps the bare names, unchanged from before.
+    multi_field = bool(spec.fields) and len(spec.fields) > 1
     parts: list[np.ndarray] = []
     names: list[str] = []
     for path in spec.fields or [""]:
@@ -420,6 +425,8 @@ def _flatten(
             # unlabeled) column order with no error, the same class of bug the duplicate-
             # name and multi-field checks above already guard against.
             vec, leaf_names = _canonical_order(vec, raw_names, spec, joint_order)
+            if multi_field:
+                leaf_names = [f"{path}.{n}" for n in leaf_names]
         parts.append(vec)
         names.extend(leaf_names)
     vec = np.concatenate(parts) if parts else np.zeros(0)
