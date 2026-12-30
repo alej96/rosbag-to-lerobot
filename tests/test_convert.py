@@ -186,7 +186,9 @@ def test_joint_order_is_stable_with_multiple_fields_from_one_names_from(make_bag
     must reorder each one to the canonical order on its own, not treat the concatenated
     vector as one block sized for a single field. Otherwise a driver that reorders
     joints produces a feature whose columns silently drift out of the canonical order,
-    and whose 'names' no longer even matches the feature's width."""
+    and whose 'names' no longer even matches the feature's width. Each field's block is
+    also prefixed with its own path ('position.shoulder' vs 'velocity.shoulder') so the
+    two blocks' same-named joints stay distinguishable in 'names'."""
     cfg_path = tmp_path / "cfg.yaml"
     cfg_path.write_text(
         "fps: 30\n"
@@ -201,11 +203,38 @@ def test_joint_order_is_stable_with_multiple_fields_from_one_names_from(make_bag
     reports = convert([bag], load_config(cfg_path), out)
     info, data, _ = _read(out)
 
-    assert info["features"]["observation.state"]["names"] == JOINTS + JOINTS
+    assert info["features"]["observation.state"]["names"] == [f"position.{j}" for j in JOINTS] + [
+        f"velocity.{j}" for j in JOINTS
+    ]
     state = np.stack(data["observation.state"])
     t = reports[0].sync.t0 - 1_700_000_000.0 + data["timestamp"].to_numpy()
     assert np.abs(state[:, :3] - signal(t)).max() < 0.02
     assert np.abs(state[:, 3:] - velocity_signal(t)).max() < 0.02
+
+
+def test_multi_field_names_from_feature_has_no_duplicate_column_names(make_bag, tmp_path):
+    """Before the fix, each matching-length field block was labeled with the bare
+    names_from names ('shoulder', 'elbow', 'gripper'), so a feature combining two such
+    blocks (e.g. position and velocity, both indexed by 'name') produced a 'names' list
+    with every name repeated once per field -- no way to tell position's 'shoulder' from
+    velocity's 'shoulder' in info.json. Fails on the old code (duplicates present),
+    passes now (every name unique)."""
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(
+        "fps: 30\n"
+        "features:\n"
+        "  observation.state:\n"
+        "    topic: /follower/joint_states\n"
+        "    fields: [position, velocity]\n"
+        "    names_from: name\n"
+    )
+    bag = make_bag()
+    out = tmp_path / "ds"
+    convert([bag], load_config(cfg_path), out)
+    info, _, _ = _read(out)
+
+    names = info["features"]["observation.state"]["names"]
+    assert len(names) == len(set(names))
 
 
 def test_multiple_bags_become_episodes(make_bag, config_file, tmp_path):
