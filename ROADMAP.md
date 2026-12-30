@@ -841,3 +841,31 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   this session found this one fresh by re-reading `extract.py`'s `_flatten`/
   `_canonical_order` interaction for the one documented-but-untested config combination
   (`names_from` + `names` together) no existing test exercised.
+- 2026-12-30: Fixed `extract._flatten`: a feature combining `names_from` with more than
+  one same-length `fields` entry off one message (e.g. `fields: [position, velocity]`,
+  both indexed by `name`, the exact config yesterday's reorder fix exercises) labeled
+  every matching-length block with the bare joint names alone -- `_canonical_order`
+  returns the canonical order itself as the block's names, with no indication of which
+  field produced it. Combining two such blocks therefore wrote a `names` list with every
+  joint name repeated once per field (`["shoulder", "elbow", "gripper", "shoulder",
+  "elbow", "gripper"]` for `[position, velocity]`), so `info.json` -- and anyone
+  reading it to understand a `observation.state`/`action` column layout -- couldn't
+  tell position's "shoulder" from velocity's "shoulder" by name at all. Not a new bug:
+  yesterday's own new test for the reorder fix (`test_joint_order_is_stable_with_
+  multiple_fields_from_one_names_from`) asserted this exact duplicate list as the
+  expected value, enshrining it. Each matching-length block's names are now prefixed
+  with their own field path (`position.shoulder`, `velocity.shoulder`) whenever a
+  feature has more than one `fields` entry; a single-field feature (the common case,
+  including every existing config in this repo) is unaffected, since the prefix is
+  only added when there's a second block to disambiguate from.
+  `tests/test_convert.py::test_multi_field_names_from_feature_has_no_duplicate_column_names`
+  reproduces it (fails on the old code with 6 names collapsing to 3 unique ones, passes
+  now); the existing reorder test's assertion was updated to the new, unique names.
+  Picked over "Stream extraction of a single huge bag" again (now deferred twenty-eight
+  sessions running, for the same reason as every previous session: it needs `sync.py`
+  to resample incrementally while a window's bounds are still being discovered, which
+  risks the "never drop a frame"/"timestamp == frame_index / fps" invariants on a
+  branch that auto-merges with no review) because this was a concrete, real usability
+  bug in a feature shape (`names_from` + multiple `fields`) the project itself added
+  and tested only the day before, found by re-reading that same fix's test assertion
+  for what it was actually asserting rather than just that it passed.
