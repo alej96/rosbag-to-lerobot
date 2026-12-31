@@ -153,6 +153,7 @@ def convert(
             shutil.rmtree(out)
         raise
     _record_source_log(out, reports, append, written_paths)
+    _record_joint_order(out, joint_order, written_paths)
     return reports
 
 
@@ -190,20 +191,64 @@ def _record_source_log(
         written_paths.append(path.relative_to(out).as_posix())
 
 
+def _record_joint_order(
+    out: Path, joint_order: dict[str, list[str]], written_paths: list[str] | None
+) -> None:
+    """Persist the canonical reorder order ``names_from`` established this call to
+    ``meta/joint_order.json``, so a later ``--append`` call can seed it correctly.
+
+    ``info.json``'s own ``names`` can't be used for this (see ``_seed_joint_order``):
+    it's the feature's *display* names, which stopped equaling the canonical reorder
+    order once a ``names_from`` feature could also carry an explicit ``names:`` override
+    (relabeled columns) or more than one ``fields`` entry (each block's names prefixed
+    with its own field path). This file is bag2lerobot's own bookkeeping, like
+    ``meta/source_log.json``, not part of the LeRobot v3.0 schema, so it can't affect
+    ``pytest -m lerobot``.
+    """
+    if not joint_order:
+        return
+    path = out / "meta" / "joint_order.json"
+    existing = json.loads(path.read_text()) if path.exists() else {}
+    existing.update({k: list(v) for k, v in joint_order.items()})
+    path.write_text(json.dumps(existing, indent=2))
+    if written_paths is not None:
+        written_paths.append(path.relative_to(out).as_posix())
+
+
 def _seed_joint_order(out: Path, cfg: Config) -> dict[str, list[str]]:
     """Pin ``names_from`` features to the element order already established in an
     existing dataset, so an appended bag whose driver reorders joints still lines up
-    with earlier episodes instead of silently shifting columns."""
+    with earlier episodes instead of silently shifting columns.
+
+    Reads ``meta/joint_order.json`` (written by ``_record_joint_order``) rather than
+    ``info.json``'s own ``names``, which is the feature's *display* names and no longer
+    equals the canonical reorder order for a ``names_from`` feature that also has an
+    explicit ``names:`` override (relabeled columns) or more than one ``fields`` entry
+    (each block's names prefixed with its own field path) -- seeding from those would
+    compare the real per-message joint names against the wrong (display) list and raise
+    a spurious "joint names changed" error on every message. A dataset written before
+    this file existed falls back to ``info.json``'s names, which is only safe for the
+    one shape that was always correct: a single ``fields`` entry and no ``names:``
+    override, where display names and canonical order happen to be identical.
+    """
     info_path = Path(out) / "meta" / "info.json"
     if not info_path.exists():
         raise FileNotFoundError(
             f"--append: {out} has no dataset to append to (missing {info_path})"
         )
     info = json.loads(info_path.read_text())
+    joint_order_path = Path(out) / "meta" / "joint_order.json"
+    recorded = json.loads(joint_order_path.read_text()) if joint_order_path.exists() else {}
     joint_order = {}
     for spec in cfg.features:
-        if spec.type == "numeric" and spec.names_from and spec.key in info["features"]:
-            names = info["features"][spec.key].get("names")
-            if names:
-                joint_order[spec.key] = list(names)
+        if spec.type != "numeric" or not spec.names_from or spec.key not in info["features"]:
+            continue
+        if spec.key in recorded:
+            joint_order[spec.key] = list(recorded[spec.key])
+            continue
+        if len(spec.fields) > 1 or spec.names is not None:
+            continue
+        names = info["features"][spec.key].get("names")
+        if names:
+            joint_order[spec.key] = list(names)
     return joint_order
