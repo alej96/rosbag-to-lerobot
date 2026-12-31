@@ -7,7 +7,7 @@ import pytest
 from bag2lerobot.config import load_config
 from bag2lerobot.convert import convert
 from bag2lerobot.extract import ExtractError
-from tests.conftest import BagSpec
+from tests.conftest import JOINTS, BagSpec, signal, velocity_signal
 
 IMAGE_CONFIG = """
 fps: 10
@@ -201,6 +201,82 @@ def test_seed_joint_order_reads_names_from_existing_dataset(make_bag, config_fil
     spec = cfg.feature("observation.state")
     with pytest.raises(ExtractError, match="joint names changed"):
         _canonical_order(np.zeros(3), ["shoulder", "elbow", "wrist"], spec, joint_order)
+
+
+def test_append_with_multiple_fields_reorders_correctly(make_bag, tmp_path):
+    """A names_from feature combining several 'fields' (e.g. position + velocity) writes
+    its 'names' as field-prefixed ('position.shoulder', not 'shoulder') since yesterday's
+    fix -- info.json's own 'names' is no longer the bare canonical joint order
+    '_seed_joint_order' needs to seed the next '--append' call's reorder protection.
+    Before today's fix, seeding from that prefixed, double-length list made every
+    per-message comparison in '_canonical_order' fail immediately, so '--append' raised
+    'joint names changed' on the very first message of the second bag, for a config shape
+    the project itself shipped and tested the day before. This checks more than "doesn't
+    crash": the appended episode's columns must still land in the original canonical
+    order, not just happen to avoid the exception."""
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(
+        "fps: 30\nfeatures:\n  observation.state:\n    topic: /follower/joint_states\n"
+        "    fields: [position, velocity]\n    names_from: name\n"
+    )
+    out = tmp_path / "ds"
+    convert([make_bag(name="a")], load_config(cfg_path), out)
+    # second bag's follower publishes every message with joints reversed
+    reversed_bag = make_bag(name="b", spec=BagSpec(seed=2, shuffle_joints_every=1))
+    reports = convert([reversed_bag], load_config(cfg_path), out, append=True)
+
+    info, data, eps = _read(out)
+    assert info["features"]["observation.state"]["names"] == [f"position.{j}" for j in JOINTS] + [
+        f"velocity.{j}" for j in JOINTS
+    ]
+    ep1 = data[data["episode_index"] == 1].reset_index(drop=True)
+    assert len(ep1) == eps.loc[1, "length"]
+    t = reports[0].sync.t0 - 1_700_000_000.0 + ep1["timestamp"].to_numpy()
+    state = np.stack(ep1["observation.state"])
+    assert np.abs(state[:, :3] - signal(t)).max() < 0.02
+    assert np.abs(state[:, 3:] - velocity_signal(t)).max() < 0.02
+
+
+def test_append_with_names_from_and_explicit_names_override_reorders_correctly(make_bag, tmp_path):
+    """Since the day before yesterday's fix, an explicit 'names:' override no longer
+    disables 'names_from' reordering -- but info.json's 'names' then stores the
+    *relabeled* names ('a', 'b', 'c'), not the real per-message joint names
+    '_canonical_order' compares against. Seeding '--append's reorder protection from
+    that relabeled list made every real message's names look like they'd "changed",
+    raising on the first message of the second bag. Checks the appended episode's values
+    land in the original canonical joint order under the relabeled columns, not just that
+    conversion avoids raising."""
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(
+        "fps: 30\nfeatures:\n  observation.state:\n    topic: /follower/joint_states\n"
+        "    field: position\n    names_from: name\n    names: [a, b, c]\n"
+    )
+    out = tmp_path / "ds"
+    convert([make_bag(name="a")], load_config(cfg_path), out)
+    reversed_bag = make_bag(name="b", spec=BagSpec(seed=2, shuffle_joints_every=1))
+    reports = convert([reversed_bag], load_config(cfg_path), out, append=True)
+
+    info, data, eps = _read(out)
+    assert info["features"]["observation.state"]["names"] == ["a", "b", "c"]
+    ep1 = data[data["episode_index"] == 1].reset_index(drop=True)
+    assert len(ep1) == eps.loc[1, "length"]
+    t = reports[0].sync.t0 - 1_700_000_000.0 + ep1["timestamp"].to_numpy()
+    assert np.abs(np.stack(ep1["observation.state"]) - signal(t)).max() < 0.02
+
+
+def test_seed_joint_order_reads_joint_order_file_for_multi_field(make_bag, tmp_path):
+    from bag2lerobot.convert import _seed_joint_order
+
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(
+        "fps: 30\nfeatures:\n  observation.state:\n    topic: /follower/joint_states\n"
+        "    fields: [position, velocity]\n    names_from: name\n"
+    )
+    out = tmp_path / "ds"
+    convert([make_bag(name="a")], load_config(cfg_path), out)
+    assert (out / "meta" / "joint_order.json").exists()
+    joint_order = _seed_joint_order(out, load_config(cfg_path))
+    assert joint_order == {"observation.state": JOINTS}
 
 
 def test_append_video_feature_adds_new_file(make_bag, tmp_path):
