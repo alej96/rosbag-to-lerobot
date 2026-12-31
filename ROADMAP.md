@@ -869,3 +869,37 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   bug in a feature shape (`names_from` + multiple `fields`) the project itself added
   and tested only the day before, found by re-reading that same fix's test assertion
   for what it was actually asserting rather than just that it passed.
+- 2026-12-31: Fixed `convert._seed_joint_order`: it seeded a `names_from` feature's
+  `--append` reorder protection from `info.json`'s `names`, assuming that's always the
+  bare canonical joint order -- an assumption the last two sessions' own fixes broke.
+  `names_from` + an explicit `names:` override (2026-12-29) relabels `info.json`'s
+  `names` to the override instead of the real per-message joint names, and `names_from`
+  + more than one `fields` entry (2026-12-30) prefixes each field's block with its own
+  path and concatenates them, doubling (or N-ing) the list's length. Seeding from either
+  made `extract._canonical_order`'s very first comparison in the appended bag look like
+  the joint set had "changed", raising `ExtractError` on the first message -- `--append`
+  was completely broken, not just unprotected, for both config shapes those two sessions
+  shipped and tested the day(s) before. Fixed by having `convert()` persist the actual
+  canonical order established each call to a new `meta/joint_order.json` (bag2lerobot's
+  own bookkeeping, like `meta/source_log.json`, not part of the LeRobot schema, so it
+  can't affect `pytest -m lerobot`), and `_seed_joint_order` reads that instead of
+  `info.json`'s names; a dataset written before this file existed falls back to
+  `info.json`'s names only for the one shape that was always safe (single `fields`, no
+  `names:` override). `tests/test_append.py::
+  test_append_with_multiple_fields_reorders_correctly`,
+  `::test_append_with_names_from_and_explicit_names_override_reorders_correctly` and
+  `::test_seed_joint_order_reads_joint_order_file_for_multi_field` reproduce it (all
+  three fail on the old code -- the first two with `ExtractError: joint names changed`
+  on the very first message of the appended bag, not just lacking reorder protection --
+  and pass now, checking the appended episode's values land in the original canonical
+  order, not just that conversion avoids raising). Found by reading `convert.py`'s
+  `_seed_joint_order` against the last two sessions' own changes to what `info.json`'s
+  `names` can mean, the same way several earlier sessions found a gap by re-reading a
+  prior fix against a neighboring one. Picked over "Stream extraction of a single huge
+  bag" again (now deferred twenty-nine sessions running, for the same reason as every
+  previous session: it needs `sync.py` to resample incrementally while a window's
+  bounds are still being discovered, which risks the "never drop a frame"/"timestamp ==
+  frame_index / fps" invariants on a branch that auto-merges with no review) because this
+  was a concrete, completely-broken-not-merely-unprotected `--append` regression in two
+  config shapes the project shipped only the last two days, with no existing test
+  covering either combined with `--append`.
