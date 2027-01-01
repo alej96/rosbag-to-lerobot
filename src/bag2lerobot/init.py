@@ -173,7 +173,14 @@ def generate_config(
     if fps is None:
         rates = [t.rate_hz for t in topics if t.topic in joint_topics and t.rate_hz > 0]
         if not rates:
-            rates = [t.rate_hz for t in topics if t.rate_hz > 0]
+            # No JointState topic to anchor the guess on: fall back to the topics this
+            # config actually uses (scalar/image), not every topic in the bag -- a bag
+            # otherwise has plenty of topics that never become a feature (/tf,
+            # /diagnostics, /rosout), often at a much higher or lower rate than anything
+            # the generated config will ever sample, which used to produce a starter
+            # fps with no relation to the config it was guessed for.
+            used_topics = set(scalar_topics) | set(image_topics)
+            rates = [t.rate_hz for t in topics if t.topic in used_topics and t.rate_hz > 0]
         fps = max(1, round(max(rates))) if rates else 30
 
     lines = [

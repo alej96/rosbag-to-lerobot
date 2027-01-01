@@ -123,6 +123,19 @@ def test_generate_config_no_candidates_raises(monkeypatch, tmp_path):
         generate_config(tmp_path / "x")
 
 
+def test_generate_config_fps_fallback_ignores_topics_not_in_the_config(monkeypatch, tmp_path):
+    # No JointState topic, so the fps guess falls back to "some topic's rate" -- it must
+    # only consider topics that actually become a feature (here, the one scalar topic),
+    # not a much faster housekeeping topic (like a real /tf) that the config never uses.
+    topics = [
+        TopicInfo("/gripper/cmd", "std_msgs/msg/Float64", 50, 5.0),
+        TopicInfo("/tf", "tf2_msgs/msg/TFMessage", 1000, 500.0),
+    ]
+    monkeypatch.setattr(init_mod, "inspect_bag", lambda path, msg_dir=None: topics)
+    text = generate_config(tmp_path / "x")
+    assert "fps: 5\n" in text
+
+
 def test_cli_init_writes_loadable_config(make_bag, tmp_path):
     out_cfg = tmp_path / "gen.yaml"
     assert main(["init", str(make_bag()), "-o", str(out_cfg)]) == 0
