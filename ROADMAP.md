@@ -903,3 +903,26 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   was a concrete, completely-broken-not-merely-unprotected `--append` regression in two
   config shapes the project shipped only the last two days, with no existing test
   covering either combined with `--append`.
+- 2027-01-01: Fixed `init.generate_config`: for a bag with no `JointState` topic, the fps
+  guess fell back to the fastest rate across *every* topic in the bag, not just the ones
+  that end up in the generated config. A real bag commonly carries several topics
+  `init` never turns into a feature at all (`/tf`, `/diagnostics`, `/rosout`, teleop
+  command topics with no numeric `std_msgs` wrapper), often at a much higher rate than
+  anything the config actually samples -- `init` could pick, say, a 500Hz `/tf` topic's
+  rate as `fps` for a config whose only real feature (a gripper command) publishes at
+  5Hz, producing a starter config whose frame grid samples 100x faster than its one real
+  signal updates, so almost every frame would be reported stale. The fallback is now
+  scoped to the image/scalar topics the config actually uses (the primary, non-fallback
+  path -- used whenever a `JointState` topic exists -- was already scoped correctly to
+  `joint_topics`, so this only affects bags with no `JointState` at all).
+  `tests/test_init.py::test_generate_config_fps_fallback_ignores_topics_not_in_the_config`
+  reproduces it with a 5Hz scalar topic and a 500Hz unused topic (fails on the old code
+  with `fps: 500`, passes now with `fps: 5`). Found while re-reading `init.py`'s fps
+  guessing after extensive re-review of every core module (`sync.py`, `writer.py`,
+  `extract.py`, `convert.py`, `config.py`, `cli.py`, `hub.py`) turned up nothing else
+  new; everything else already matched its own validation/correctness invariants.
+  "Stream extraction of a single huge bag" (top of "Next up") is deferred a thirtieth
+  session running, for the same reason as every previous session: it needs `sync.py` to
+  resample incrementally while a window's bounds are still being discovered, which risks
+  the "never drop a frame"/"timestamp == frame_index / fps" invariants on a branch that
+  auto-merges with no review.
