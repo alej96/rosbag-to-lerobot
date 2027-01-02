@@ -48,6 +48,11 @@ class BagSpec:
     compressed_camera_hz: float = 0.0  # > 0 publishes /cam/image_compressed (jpeg)
     episode_starts: list[float] = field(default_factory=list)  # /episode_start times (s)
     episode_start_type: str = "bool"  # "bool" (std_msgs/Bool, data=True) or "empty"
+    # (start, end) seconds where /episode_start (std_msgs/Bool) is held True continuously
+    # at episode_start_hz, like a real "recording active" state topic -- not a momentary
+    # pulse. A single False message marks the end of each span.
+    episode_start_spans: list[tuple[float, float]] = field(default_factory=list)
+    episode_start_hz: float = 20.0
     idle_gap: tuple[float, float] | None = None  # (start, end) seconds with no messages at all
     burst_topic: str | None = None  # topic to publish `burst_count` std_msgs msgs on
     burst_count: int = 0  # ...almost all at the same bag timestamp, like a static /tf replay
@@ -171,9 +176,19 @@ def write_bag(path: Path, kind: str, spec: BagSpec) -> Path:
     if spec.episode_starts:
         is_bool = spec.episode_start_type == "bool"
         msgtype = "std_msgs/msg/Bool" if is_bool else "std_msgs/msg/Empty"
-        for t in spec.episode_starts:
+        for i, t in enumerate(spec.episode_starts):
+            # a momentary reset before each later pulse: under rising-edge detection, a
+            # later isolated True is only a boundary if something brought the signal low
+            # first (the very first pulse needs no reset since the signal starts low).
+            if is_bool and i > 0:
+                msgs.append((t - 1e-3, "/episode_start", msgtype, T[msgtype](data=False)))
             msg = T[msgtype](data=True) if is_bool else T[msgtype]()
             msgs.append((t, "/episode_start", msgtype, msg))
+    for start, end in spec.episode_start_spans:
+        bool_t = T["std_msgs/msg/Bool"]
+        for t in _times(spec.episode_start_hz, start, end, 0.0, rng):
+            msgs.append((t, "/episode_start", "std_msgs/msg/Bool", bool_t(data=True)))
+        msgs.append((end + 1e-3, "/episode_start", "std_msgs/msg/Bool", bool_t(data=False)))
     if spec.burst_topic and spec.burst_count > 1:
         msgtype = "std_msgs/msg/Float64" if spec.burst_numeric else "std_msgs/msg/Empty"
         burst_msg = T[msgtype](data=1.0) if spec.burst_numeric else T[msgtype]()

@@ -252,16 +252,24 @@ def split_boundaries(path: str | Path, topic: str, cfg: Config) -> list[float]:
                 f"{path}: split topic '{topic}' not in bag (available: {', '.join(available)})"
             )
         is_bool = conns[0].msgtype.endswith("Bool")
-        times = []
+        samples = []
         for conn, bag_t, raw in reader.messages(connections=conns):
             msg = _deserialize(reader, raw, conn, path)
-            if is_bool and not bool(msg.data):
-                continue
             t = _stamp(msg, bag_t) if cfg.time_source == "header" else bag_t / 1e9
-            times.append(t)
+            samples.append((t, bool(msg.data) if is_bool else True))
+    samples.sort(key=lambda s: s[0])
+    if is_bool:
+        times = []
+        was_high = False
+        for t, high in samples:
+            if high and not was_high:
+                times.append(t)
+            was_high = high
+    else:
+        times = [t for t, _ in samples]
     if not times:
         raise ExtractError(f"{path}: no episode-start messages found on '{topic}'")
-    return sorted(times)
+    return times
 
 
 def idle_gap_boundaries(
