@@ -95,9 +95,13 @@ bag2lerobot init my_run.mcap_dir/ -o cfg.yaml --fps 30
 ### Splitting many demos out of one bag
 
 If a bag holds several demonstrations recorded back to back, set `split_on` in the config
-to a topic that marks each demo's start, e.g. a `std_msgs/Bool` (only `data: true`
-messages count, so you can publish `false` to mark an end without splitting on it) or
-`std_msgs/Empty` published once per demo:
+to a topic that marks each demo's start, e.g. a `std_msgs/Bool` or `std_msgs/Empty`
+published once per demo. A `Bool` topic only starts a new episode on a rising edge (a
+`true` that follows a `false`, or the very first message): a "recording active" state
+topic that stays `true` for an entire demo's duration produces one boundary per demo,
+not one per republished message, and a momentary `false` between demos is what lets the
+next demo's `true` count as its own boundary. `Empty` carries no state to find an edge
+in, so every message on that topic starts a new episode:
 
 ```yaml
 split_on: /episode_start

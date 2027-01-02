@@ -926,3 +926,47 @@ through **Next up**; each item ships in one session with tests (synthetic bags i
   resample incrementally while a window's bounds are still being discovered, which risks
   the "never drop a frame"/"timestamp == frame_index / fps" invariants on a branch that
   auto-merges with no review.
+- 2027-01-02: Fixed `extract.split_boundaries`: a `std_msgs/Bool` `split_on` topic was
+  documented (in this very function's own docstring) to start a new episode only on a
+  rising edge -- a `True` that follows a `False` -- but the implementation only filtered
+  out `False` messages, so every individual `True` counted as its own boundary. A
+  "recording active" state topic, the realistic way to mark a demo with a `Bool` (held
+  `True` for the demo's whole duration rather than published as a single momentary
+  pulse), therefore split one bag into one near-empty episode per message instead of one
+  per demo. No existing test ever published a continuously-held-`True` span -- the
+  synthetic helper only ever wrote isolated single pulses -- so this exact mismatch
+  between the function's own docstring and its implementation went uncaught since
+  `split_on` first shipped. Fixed by tracking the previous sample's value and only
+  treating a `True` preceded by a `False` (or the first sample) as a boundary, matching
+  the docstring exactly. `tests/test_split.py::
+  test_split_boundaries_treats_continuous_true_as_one_rising_edge` and
+  `::test_convert_splits_continuously_held_true_topic_into_two_episodes` reproduce it (a
+  bag with two 1.1s-long held-`True` spans at 20Hz republish: the first fails on the old
+  code with 44 boundaries instead of 2, the second with 44 near-empty `convert()`
+  episodes instead of 2; both pass now). `tests/conftest.py` gained
+  `BagSpec.episode_start_spans`/`episode_start_hz` for this continuously-held pattern,
+  and its existing `episode_starts` (isolated pulses) now inserts a momentary reset
+  `False` before each pulse after the first, since under correct rising-edge detection a
+  later isolated pulse is only a boundary if something brought the signal low again
+  first -- without that reset, the existing multi-pulse tests would have started failing
+  under the fix, the same way the stale stuck branch that first found this bug (see
+  below) needed an equivalent conftest change. README.md's `split_on` section is
+  corrected to describe the rising-edge rule explicitly instead of the vaguer "only
+  `data: true` messages count" it had before (itself consistent with the bug, not the
+  intended behavior). Found while triaging `origin/claude/2026-11-20-split-on-bool-
+  rising-edge`, one of several dozen `claude/2026-11-*`/`2026-12-*` branches still on
+  `origin`: the 2026-12-30 log entry had declared that backlog "fully drained" (every
+  remaining branch targeting a bug already fixed under a different implementation), but
+  this branch's fix was never actually present on `main` under any implementation --
+  `split_boundaries` is unchanged since `split_on` shipped. Rather than merge that stale
+  diff (based on a `main` roughly two months old), re-verified the bug against today's
+  `main` and reimplemented it fresh, with new tests. Worth a closer pass over the
+  remaining `origin/claude/2026-11-*`/`2026-12-*` branches next session rather than
+  trusting that "fully drained" claim again. Picked over "Stream extraction of a single
+  huge bag" again (now deferred thirty-one sessions running, for the same reason as every
+  previous session: it needs `sync.py` to resample incrementally while a window's bounds
+  are still being discovered, which risks the "never drop a frame"/"timestamp ==
+  frame_index / fps" invariants on a branch that auto-merges with no review) because this
+  was a concrete, real correctness bug -- silently wrong episode boundaries for a
+  realistic and commonly-used `split_on` signal shape -- found in the one remaining
+  backlog branch a previous session's triage had wrongly cleared.
