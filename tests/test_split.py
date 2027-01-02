@@ -111,6 +111,41 @@ def test_split_boundaries_reads_timestamps(make_bag, start_type):
     assert boundaries[1] == pytest.approx(T0 + 1.7, abs=0.02)
 
 
+def test_split_boundaries_treats_continuous_true_as_one_rising_edge(make_bag):
+    """A std_msgs/Bool split_on topic is commonly held True for an entire demo's
+    duration (a "recording active" state), not published as a single momentary pulse.
+    Each held-True span should contribute exactly one boundary, at its rising edge --
+    not one boundary per message republished while still True."""
+    bag = make_bag(
+        spec=BagSpec(
+            seconds=3.0,
+            episode_start_spans=[(0.2, 1.3), (1.8, 2.9)],
+            episode_start_hz=20.0,
+        )
+    )
+    boundaries = split_boundaries(bag, "/episode_start", _split_cfg())
+    assert len(boundaries) == 2
+    assert boundaries[0] == pytest.approx(T0 + 0.2, abs=0.02)
+    assert boundaries[1] == pytest.approx(T0 + 1.8, abs=0.02)
+
+
+def test_convert_splits_continuously_held_true_topic_into_two_episodes(
+    make_bag, split_config_file, tmp_path
+):
+    """End-to-end version of the rising-edge test above: a convert() call must produce
+    one episode per held-True span, not one near-empty episode per republished message."""
+    bag = make_bag(
+        spec=BagSpec(
+            seconds=3.0,
+            episode_start_spans=[(0.2, 1.3), (1.8, 2.9)],
+            episode_start_hz=20.0,
+        )
+    )
+    out = tmp_path / "ds"
+    reports = convert([bag], load_config(split_config_file), out)
+    assert len(reports) == 2
+
+
 def test_split_topic_missing_lists_available(make_bag):
     bag = make_bag()
     with pytest.raises(ExtractError, match="not in bag"):
